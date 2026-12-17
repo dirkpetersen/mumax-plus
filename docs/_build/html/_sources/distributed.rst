@@ -1,0 +1,130 @@
+:nosearch:
+
+Distributed runs (multi-GPU)
+============================
+
+A world can be split over several processes with MPI, with one GPU for each
+process. This makes larger magnets possible than one GPU can hold. This feature
+is new and limited: read the list of what is supported below.
+
+Build
+-----
+
+Install MPI (for example Open MPI) and its C++ compiler wrapper, then build
+mumax⁺ from source with MPI on:
+
+.. code-block:: bash
+
+   MUMAXPLUS_MPI=1 pip install -v .
+
+``mumaxplus._cpp.MPI`` is ``True`` in such a build. A build without MPI runs
+normal scripts as before, and refuses a distributed world under ``mpirun``.
+
+Launch
+------
+
+Make the world with ``distributed=True`` and start the script with ``mpirun``:
+
+.. code-block:: python
+
+   world = World(cellsize, distributed=True)
+
+.. code-block:: bash
+
+   mpirun -np 4 python script.py
+
+Every process runs the same script. Each process uses the GPU with the number
+(rank on its node) modulo (number of GPUs it can see), so start one process per
+GPU. Make the distributed world before any other world. If you set
+``CUDA_VISIBLE_DEVICES`` to one GPU per process, each process uses that GPU.
+For runs on a multi-GPU node (CUDA-aware MPI, benchmark), see
+``prototypes/distdemag/README.md``. On one process (no
+``mpirun``), ``distributed=True`` gives the normal world, so the same script
+runs on one GPU too.
+
+How the work is split
+---------------------
+
+The magnet is split along y: each process holds a band of rows, and copies 2
+rows from each neighbour after each change of the magnetization. The demag field
+uses a distributed FFT. Python always sees the whole magnet: grids, arrays that
+you set and arrays that you get have the global shape.
+
+Collective calls
+----------------
+
+All processes must make the same mumax⁺ calls in the same order. This includes
+the calls that only read: ``eval()``, ``get()``, ``average()``, energies,
+``save_ovf()`` and the time solver. If one process skips a call, the others wait
+for ever. Guard only plain Python work, such as ``print`` or your own files,
+with ``mumaxplus.mpi_rank() == 0``:
+
+.. code-block:: python
+
+   m = magnet.magnetization.average()   # on all processes
+   if mpi_rank() == 0:
+       print(m)
+
+An error that the script does not catch stops all processes. If the script
+catches an error that only some processes raise, the other processes can wait for
+ever. An error in ``save_ovf`` always stops all processes.
+
+Output
+------
+
+``save_ovf(name)`` writes one OVF 2.0 binary file. All processes write their own
+rows into this file at the same time (MPI-IO), so no process needs memory for the
+whole magnet. The file is the same, byte for byte, as the file from a run on one
+process. Call it on all processes, with the same name:
+
+.. code-block:: python
+
+   magnet.magnetization.save_ovf("m000001.ovf")
+
+``eval()`` and ``get()`` give the whole array on every process. That needs host
+memory for the whole array on every process. With ``rank0_only=True`` only
+process 0 gets the array, and the others get ``None``:
+
+.. code-block:: python
+
+   m = magnet.magnetization.eval(rank0_only=True)
+   if mpi_rank() == 0:
+       np.save("m.npy", m)
+
+For large grids, use ``save_ovf``.
+
+Supported and refused
+---------------------
+
+Supported: one ``Ferromagnet`` with exchange (also with regions and inter-region
+exchange), demag, uniaxial anisotropy, DMI, external fields (also time terms
+with a mask), magnetoelastic coupling with rigid strain or with
+elastodynamics (also boundary tractions), and periodic boundaries. The results are equal
+to a run on one process, or equal up to rounding where sums are added in a
+different order (averages, energies, demag).
+
+Refused with an error: other magnet types, a second magnet, a stray field on
+another grid, the Poisson solver
+(conductivity), MFM, a moving window, ``center_domain_wall``, the demag kernel
+array, and a change of the periodic boundaries after a magnet exists. Give the
+periodic boundaries when you make the world.
+
+Limits
+------
+
+- Each process must own 2 rows (y) of the magnet or more.
+- The halo rows go through host memory, not directly from GPU to GPU.
+- ``save_ovf`` needs a file system that all processes share, and the
+  directory of the file must exist.
+- ``save_ovf`` writes little-endian data; the processes must run on
+  little-endian machines (x86-64 and ARM are).
+- Other features (for example spin-transfer torque or temperature) are not
+  refused, but are not tested against a run on one process yet.
+- The OVF file is float32 (Binary 4), also in a double precision build.
+
+Example
+-------
+
+:file:`examples/distributed_spinwaves.py` runs spin waves in a thin film with
+exchange, demag and anisotropy, a pulse in a strip and absorbing edges. It runs
+on one process or on N, and writes OVF snapshots with ``save_ovf``.

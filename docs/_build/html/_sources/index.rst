@@ -126,6 +126,7 @@ Contents
 
     about_fork
     install
+    distributed
 
 .. toctree::
     :maxdepth: 3

@@ -199,6 +199,7 @@
         <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../../about_fork.html">About this fork</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../distributed.html">Distributed runs (multi-GPU)</a></li>
 </ul>
 <ul class="current nav bd-sidenav">
 <li class="toctree-l1 current active has-children"><a class="reference internal" href="../../api.html">API</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
@@ -409,7 +410,7 @@
 <p>Construct a world with a given cell size.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="mumaxplus.World.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cellsize</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pbc_repetitions</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0,</span> <span class="pre">0,</span> <span class="pre">0)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mastergrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">Grid(size=(0,</span> <span class="pre">0,</span> <span class="pre">0),</span> <span class="pre">origin=(0,</span> <span class="pre">0,</span> <span class="pre">0))</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#mumaxplus.World.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cellsize</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pbc_repetitions</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0,</span> <span class="pre">0,</span> <span class="pre">0)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mastergrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">Grid(size=(0,</span> <span class="pre">0,</span> <span class="pre">0),</span> <span class="pre">origin=(0,</span> <span class="pre">0,</span> <span class="pre">0))</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">distributed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#mumaxplus.World.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -424,6 +425,14 @@ a direction, then it is considered to be infinitely large
 (no periodicity) in that direction.
 A 0 in <cite>mastergrid</cite> should correspond to a 0 in <cite>pbc_repetitions</cite>.
 All subsequently added magnets need to fit inside this mastergrid.</p></li>
+<li><p><strong>distributed</strong> (<em>bool</em><em>, </em><em>default=False</em>) – Split the magnet over the processes of an MPI run (along y), for
+example <code class="docutils literal notranslate"><span class="pre">mpirun</span> <span class="pre">-np</span> <span class="pre">4</span> <span class="pre">python</span> <span class="pre">script.py</span></code>. Every process runs the same
+script and sees the whole magnet. Every process must make the same
+calls, also the reads of quantities (they are collective); guard only
+file writes, with <code class="docutils literal notranslate"><span class="pre">mumaxplus.mpi_rank()</span> <span class="pre">==</span> <span class="pre">0</span></code>. Needs a build with
+<code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_MPI=1</span></code>. Supported for now: one ferromagnet with its demag
+and elastodynamics, without conductivity, MFM or a moving window; periodic
+boundaries must be given here and not changed later.</p></li>
 </ul>
 </dd>
 </dl>

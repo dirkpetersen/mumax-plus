@@ -52,8 +52,7 @@ The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
   (``test/mpi/bench_distributed.py``)
 
 How to build and run it, and what is supported and refused, is in
-`docs/distributed.rst on the multi-gpu branch
-<https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/docs/distributed.rst>`_.
+:doc:`distributed`.
 
 Fixes on master
 ~~~~~~~~~~~~~~~

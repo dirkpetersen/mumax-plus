@@ -199,6 +199,7 @@
         <ul class="nav bd-sidenav">
 <li class="toctree-l1"><a class="reference internal" href="../../about_fork.html">About this fork</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../distributed.html">Distributed runs (multi-GPU)</a></li>
 </ul>
 <ul class="current nav bd-sidenav">
 <li class="toctree-l1 current active has-children"><a class="reference internal" href="../../api.html">API</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
@@ -435,8 +436,8 @@ a callable that takes grid coordinates and returns a compatible value.</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="mumaxplus.Variable.get">
-<span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#mumaxplus.Variable.get" title="Link to this definition">#</a></dt>
-<dd><p>Get the variable value.</p>
+<span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rank0_only</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#mumaxplus.Variable.get" title="Link to this definition">#</a></dt>
+<dd><p>Get the variable value. For <code class="docutils literal notranslate"><span class="pre">rank0_only</span></code>, see <code class="xref py py-func docutils literal notranslate"><span class="pre">eval()</span></code>.</p>
 </dd></dl>
 
 </dd></dl>

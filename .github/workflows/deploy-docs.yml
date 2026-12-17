@@ -1,12 +1,19 @@
 name: Deploy Prebuilt Sphinx Docs
 
+# The fork docs live on the multi-gpu branch: a push there publishes
+# docs/_build/html to GitHub Pages, with the pip index of the release wheels.
 on:
   push:
     branches:
-      - master
+      - multi-gpu
 
 permissions:
   contents: write
+
+# Do not cancel a deploy that runs, so that the pip index is not lost.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -16,8 +23,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      # GitHub Pages also serves the pip index at /simple/, made from the release assets.
+      - name: Write the pip index
+        run: python3 .github/scripts/simple_index.py ${{ github.repository }} docs/_build/html/simple
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Deploy docs/_build/html to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: docs/_build/html
