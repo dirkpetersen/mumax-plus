@@ -75,8 +75,15 @@ void gatherRows(const void* local,
                 int,
                 int,
                 int,
-                int) {
+                int,
+                bool) {
   std::memcpy(global, local, elemSize * ncomp * n.x * n.y * n.z);
+}
+void writeOvfRows(const Field&,
+                  const std::string&,
+                  const std::string&,
+                  const std::string&) {
+  throw std::runtime_error("writeOvfRows needs a build with MPI");
 }
 
 #else
@@ -186,10 +193,26 @@ void gatherRows(const void* local,
                 int y0Owned,
                 int haloLo,
                 int nOwned,
-                int nyLocal) {
+                int nyLocal,
+                bool toAll) {
   auto src = static_cast<const char*>(local);
   auto dst = static_cast<char*>(global);
   size_t row = elemSize * n.x, plane = row * n.y;
+  if (!toAll) {
+    // rank 0 receives the owned rows of every rank; the others need no global buffer
+    int P = distSize(), rank = distRank();
+    std::vector<int> counts(P), displs(P);
+    for (int r = 0; r < P; r++) {
+      counts[r] = static_cast<int>(splitCount(n.y, P, r) * row);
+      displs[r] = static_cast<int>(splitStart(n.y, P, r) * row);
+    }
+    for (size_t p = 0; p < static_cast<size_t>(ncomp) * n.z; p++)
+      check(MPI_Gatherv(src + (p * nyLocal + haloLo) * row,
+                        static_cast<int>(nOwned * row), MPI_BYTE,
+                        rank == 0 ? dst + p * plane : nullptr, counts.data(),
+                        displs.data(), MPI_BYTE, 0, MPI_COMM_WORLD));
+    return;
+  }
   std::memset(dst, 0, plane * n.z * ncomp);
   for (int c = 0; c < ncomp; c++)
     for (int z = 0; z < n.z; z++)
@@ -201,6 +224,53 @@ void gatherRows(const void* local,
   for (size_t p = 0; p < static_cast<size_t>(ncomp) * n.z; p++)
     check(MPI_Allreduce(MPI_IN_PLACE, dst + p * plane, static_cast<int>(plane),
                         MPI_BYTE, MPI_BOR, MPI_COMM_WORLD));
+}
+
+void writeOvfRows(const Field& f,
+                  const std::string& path,
+                  const std::string& header,
+                  const std::string& footer) {
+  const System& s = *f.system();
+  int3 n = s.globalGrid().size();
+  int nyLocal = f.grid().size().y, lo = s.haloLo();
+  int owned = nyLocal - lo - s.haloHi(), ncomp = f.ncomp();
+  // owned rows from (component, z, y, x) to the OVF order (z, y, x, component)
+  std::vector<real> local = f.getData();
+  std::vector<float> rows(static_cast<size_t>(n.z) * owned * n.x * ncomp);
+  size_t i = 0;
+  for (int z = 0; z < n.z; z++)
+    for (int y = lo; y < lo + owned; y++)
+      for (int x = 0; x < n.x; x++)
+        for (int c = 0; c < ncomp; c++)
+          rows[i++] = static_cast<float>(
+              local[((static_cast<size_t>(c) * n.z + z) * nyLocal + y) * n.x + x]);
+
+  MPI_File fh;
+  check(MPI_File_open(MPI_COMM_WORLD, path.c_str(), MPI_MODE_CREATE | MPI_MODE_WRONLY,
+                      MPI_INFO_NULL, &fh));
+  check(MPI_File_set_size(fh, 0));  // an older, longer file must not leave a tail
+  MPI_Offset dataStart = header.size();
+  MPI_Offset dataEnd =
+      dataStart + static_cast<MPI_Offset>(sizeof(float)) * ncomp * n.x * n.y * n.z;
+  if (distRank() == 0) {
+    check(MPI_File_write_at(fh, 0, header.data(), static_cast<int>(header.size()),
+                            MPI_BYTE, MPI_STATUS_IGNORE));
+    check(MPI_File_write_at(fh, dataEnd, footer.data(), static_cast<int>(footer.size()),
+                            MPI_BYTE, MPI_STATUS_IGNORE));
+  }
+  // one x row of all components is the unit, so counts stay small for large grids
+  MPI_Datatype row, view;
+  check(MPI_Type_contiguous(ncomp * n.x, MPI_FLOAT, &row));
+  check(MPI_Type_commit(&row));
+  int sizes[2] = {n.z, n.y}, sub[2] = {n.z, owned}, start[2] = {0, s.ownedStart()};
+  check(MPI_Type_create_subarray(2, sizes, sub, start, MPI_ORDER_C, row, &view));
+  check(MPI_Type_commit(&view));
+  check(MPI_File_set_view(fh, dataStart, row, view, "native", MPI_INFO_NULL));
+  check(MPI_File_write_all(fh, rows.data(), n.z * owned, row, MPI_STATUS_IGNORE));
+  MPI_Type_free(&view);
+  MPI_Type_free(&row);
+  check(MPI_File_close(&fh));
+  check(MPI_Barrier(MPI_COMM_WORLD));  // the file is whole when any rank returns
 }
 
 #endif

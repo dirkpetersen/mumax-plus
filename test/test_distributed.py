@@ -39,16 +39,17 @@ def run_split(case, nproc, tmp_path):
 
 # values that must be bitwise equal; the rest are sums in a different order
 EXACT = {"m", "grid", "h", "geometry", "regions", "time", "timestep"}
-EXACT |= {"msat", "dmi", "exchange"}
+EXACT |= {"msat", "dmi", "exchange", "ovf_m", "ovf_msat"}
 
 
 @needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3])
 @pytest.mark.parametrize(
-    "case", ["roundtrip", "exchange", "evolve", "evolve_pbc", "dmi_callable"]
+    "case", ["roundtrip", "exchange", "evolve", "evolve_pbc", "dmi_callable", "ovf"]
 )
-def test_split_equals_single(case, nproc, tmp_path):
+def test_split_equals_single(case, nproc, tmp_path, monkeypatch):
     split = run_split(case, nproc, tmp_path)
+    monkeypatch.setattr(dist_case, "WORKDIR", str(tmp_path))
     single = dist_case.run(case, False)
     for key, wanted in single.items():
         if key in EXACT:

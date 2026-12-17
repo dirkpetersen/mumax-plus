@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "dist.hpp"
 #include "field.hpp"
 #include "fieldquantity.hpp"
 #include "variable.hpp"
@@ -7,7 +8,15 @@
 
 void wrap_variable(py::module& m) {
   py::class_<Variable, FieldQuantity>(m, "Variable")
-      .def("get", [](const Variable* v) { return fieldToArray(v->field()); })
+      .def(
+          "get",
+          [](const Variable* v, bool rank0Only) -> py::object {
+            auto array = fieldToArray(v->field(), rank0Only);
+            if (rank0Only && v->system()->isSplit() && distRank() != 0)
+              return py::none();
+            return array;
+          },
+          py::arg("rank0_only") = false)
       .def("set",
            [](const Variable* v, py::array_t<real> data) {
              Field tmp(v->system(), v->ncomp());

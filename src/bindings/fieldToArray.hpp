@@ -12,17 +12,24 @@
 
 namespace py = pybind11;
 
+/** A split field gives the whole array on every rank; with rank0Only only on
+ *  rank 0, and the other ranks get an empty array. */
 template <typename T = real>
-py::array_t<T> fieldToArray(const Field& f) {
+py::array_t<T> fieldToArray(const Field& f, bool rank0Only = false) {
   const System& s = *f.system();
-  Grid grid = s.globalGrid();  // a split field gives the whole array on every rank
-  size_t n = static_cast<size_t>(grid.ncells()) * f.ncomp();
+  Grid grid = s.globalGrid();
+  bool here = !(rank0Only && s.isSplit() && distRank() != 0);
+  size_t n = here ? static_cast<size_t>(grid.ncells()) * f.ncomp() : 0;
   real* fieldData = new real[n];
   if (s.isSplit()) {
     std::vector<real> local = f.getData();
     int owned = f.grid().size().y - s.haloLo() - s.haloHi();
     gatherRows(local.data(), fieldData, sizeof(real), f.ncomp(), grid.size(),
-               s.ownedStart(), s.haloLo(), owned, f.grid().size().y);
+               s.ownedStart(), s.haloLo(), owned, f.grid().size().y, !rank0Only);
+    if (!here) {
+      delete[] fieldData;
+      return py::array_t<T>();
+    }
   } else {
     f.getData(fieldData);
   }

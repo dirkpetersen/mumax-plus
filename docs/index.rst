@@ -48,6 +48,7 @@ Contents
     :maxdepth: 1
 
     install
+    distributed
 
 .. toctree::
     :maxdepth: 3

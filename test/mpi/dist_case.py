@@ -5,11 +5,14 @@ world split over the N processes, and rank 0 saves the results. ``run(case,
 False)`` gives the same case on one process, for the comparison.
 """
 
+import os
 import sys
 
 import numpy as np
 
 from mumaxplus import Ferromagnet, Grid, StrayField, World, _cpp
+
+WORKDIR = "."  # where cases write files
 
 
 def random_m(shape, seed=1):
@@ -119,6 +122,28 @@ def case_dmi_callable(distributed):
     }
 
 
+def case_ovf(distributed):
+    world = World((1e-9, 2e-9, 3e-9), distributed=distributed)
+    m = magnet(world, (16, 13, 3), name="film")  # the name is in the file
+    m.msat = np.random.default_rng(4).uniform(5e5, 9e5, (1, 3, 13, 16))
+    m.aex = 13e-12
+    m.magnetization = random_m((3, 13, 16))
+    world.timesolver.steps(3)  # a time in the header that is not 0
+    result = {}
+    for key, q in [("ovf_m", m.magnetization), ("ovf_msat", m.msat)]:
+        path = os.path.join(WORKDIR, f"{key}-{_cpp.mpi_size()}.ovf")
+        q.save_ovf(path)
+        with open(path, "rb") as f:
+            result[key] = np.frombuffer(f.read(), dtype=np.uint8)
+    h = m.exchange_field.eval(rank0_only=True)
+    m0 = m.magnetization.get(rank0_only=True)
+    if _cpp.mpi_rank() > 0:
+        assert h is None and m0 is None
+    else:
+        result["h"], result["m"] = h, m0
+    return result
+
+
 def refusal(what):
     """Do one thing that a distributed world refuses; return the error message."""
     world = World((1e-9, 1e-9, 1e-9), distributed=True)
@@ -157,6 +182,7 @@ CASES = {
     "dmi_callable": case_dmi_callable,
     "evolve_demag": case_evolve_demag,
     "demag_narrow": lambda d: case_demag(d, size=(2, 12, 1)),
+    "ovf": case_ovf,
 }
 
 
@@ -165,6 +191,7 @@ def run(case, distributed):
 
 
 if __name__ == "__main__":
+    WORKDIR = os.path.dirname(sys.argv[2])
     result = run(sys.argv[1], True)
     if _cpp.mpi_rank() == 0:
         np.savez(sys.argv[2], **result)

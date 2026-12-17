@@ -1,5 +1,6 @@
 """FieldQuantity implementation."""
 
+import struct
 from pathlib import Path
 
 import numpy as _np
@@ -74,8 +75,19 @@ class FieldQuantity:
         """
         return (self.ncomp, *self.grid.shape)
 
-    def eval(self):
-        """Evaluate the quantity."""
+    def eval(self, rank0_only=False):
+        """Evaluate the quantity.
+
+        Parameters
+        ----------
+        rank0_only : bool (default=False)
+            In a distributed world, give the whole array on MPI rank 0 only, and
+            None on the other ranks. Then the other ranks need no memory for the
+            whole array. By default every rank gets the whole array. In both cases
+            the call is collective: all ranks must make it.
+        """
+        if rank0_only:
+            return self._impl.eval(rank0_only=True)
         return self._impl.eval()
 
     def __call__(self):
@@ -148,8 +160,23 @@ class FieldQuantity:
         -------
         self.name returns a string with colons (:). To avoid issues on Windows, these
         colons are changed to underscores (_).
+
+        Note
+        ----
+        In a distributed world the call is collective: all ranks must make it, with
+        the same name, and must not guard it with ``mpi_rank() == 0``. Each rank
+        writes its own rows into the one file (MPI-IO), so no rank holds the whole
+        array. The file is the same, byte for byte, as the one from one process.
         """
-        cx, cy, cz = self._impl.system.cellsize
+        system = self._impl.system
+        if system.is_split:
+            name = name or self._next_ovf_name()
+            header, footer = _ovf_header(
+                self.name, self.ncomp, self.grid.size, system.cellsize, system.time
+            )
+            self._impl.write_ovf_rows(name, header, footer)
+            return
+        cx, cy, cz = system.cellsize
         ovf = pyovf.create(
             _np.moveaxis(self.eval(), 0, -1),
             xstepsize=cx,
@@ -158,11 +185,12 @@ class FieldQuantity:
             title=self.name,
         )
         ovf.TotalSimTime = self._impl.system.time
-        if name == "":
-            count = self._ovf_counts.get(self.name, 0)
-            name = self.name.replace(":", "_") + f"_{count:06d}.ovf"
-            self._ovf_counts[self.name] = count + 1
-        pyovf.write(name, ovf)
+        pyovf.write(name or self._next_ovf_name(), ovf)
+
+    def _next_ovf_name(self):
+        count = self._ovf_counts.get(self.name, 0)
+        self._ovf_counts[self.name] = count + 1
+        return self.name.replace(":", "_") + f"_{count:06d}.ovf"
 
     def load_ovf(self, name=""):
         """Load an OVF file as a FieldQuantity.
@@ -195,3 +223,28 @@ class FieldQuantity:
             # Otherwise the C++ layer still uses ovf.data
             data = _np.ascontiguousarray(_np.moveaxis(ovf.data, -1, 0))
         self.set(data)
+
+
+def _ovf_header(title, ncomp, size, cellsize, time):
+    """Return the header and footer bytes of an OVF 2.0 Binary 4 file, the same
+    bytes as pyovf writes (its C++ writer), so both writers give equal files."""
+    labels, units = {
+        1: (title, "1"),
+        3: {
+            "B_ext": ("B_ext_x B_ext_y B_ext_z", "T T T"),
+            "J": ("J_x J_y J_z", "A/m^2 A/m^2 A/m^2"),
+        }.get(title, ("m_x m_y m_z", "1 1 1")),
+    }.get(ncomp, ("unknown", "1"))
+    lines = ["# OOMMF OVF 2.0", "# Segment count: 1", "# Begin: Segment"]
+    lines += ["# Begin: Header", f"# Title: {title}", "# meshtype: rectangular"]
+    lines += ["# meshunit: m"] + [f"# {k}: 0" for k in ("xmin", "ymin", "zmin")]
+    lines += [f"# {k}: 0" for k in ("xmax", "ymax", "zmax")]
+    lines += [f"# valuedim: {ncomp}", f"# valuelabels: {labels}"]
+    lines += [f"# valueunits: {units}", "# Desc: Total simulation time:  0  "]
+    lines += [f"# Desc: Total simulation time:  {time:.15g}  s"]
+    lines += [f"# {k}: 0" for k in ("xbase", "ybase", "zbase")]
+    lines += [f"# {k}nodes: {n}" for k, n in zip("xyz", size)]
+    lines += [f"# {k}stepsize: {c:.15g}" for k, c in zip("xyz", cellsize)]
+    lines += ["# End: Header", "# Begin: Data Binary 4"]
+    header = ("\n".join(lines) + "\n").encode("ascii") + struct.pack("<f", 1234567.0)
+    return header, b"# End: Data Binary 4\n# End: Segment\n"
