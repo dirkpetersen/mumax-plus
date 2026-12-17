@@ -68,6 +68,23 @@ nvcc -O2 -std=c++17 -arch=native -DFP_PRECISION=SINGLE -Isrc/core -Isrc/physics 
 
 A sub-grid shifted by one row gives FAIL (checked once).
 
+`distreal.cu` joins both halves with the real mumax-plus code: every rank
+computes its kernel rows with `StrayFieldKernel` on a sub-grid, runs the
+distributed convolution of `distfft.cuh`, and compares its rows of h with the
+one-GPU FFT stray field of mumax-plus (`StrayField`, `METHOD_FFT`, msat 1).
+Relative error about 2e-7 in fp32 for 10 cases (demag of 3D and thin-film
+magnets, the 2D path of mumax-plus, stray field on a magnet beside the source,
+pbc, 1 to 7 ranks). Swapping the xy and xz kernel components gives FAIL (0.45).
+Build it like kernelrows, inside the pixi environment, with the libraries of a
+CUDA 13 build and `-I$CONDA_PREFIX/include ... -lmpi -lcufft -lcurand`:
+
+```bash
+mpirun --oversubscribe -np 4 ./distreal 32 16 8             # demag
+mpirun --oversubscribe -np 3 ./distreal 20 12 1 16 9 1 pbc  # stray field, pbc
+```
+
+`distfft.cuh` holds the shared parts (precision, row splits, kernels, DistFFT).
+
 Known limits:
 
 - The all-to-all goes through host memory. Use CUDA-aware MPI or NCCL for speed.
