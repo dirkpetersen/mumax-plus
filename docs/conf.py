@@ -79,7 +79,7 @@ templates_path = ['_templates']
 
 html_theme = "sphinx_book_theme"
 html_logo = "_static/nimble-plus.png"
-html_title = "mumax⁺"
+html_title = "mumax⁺ (fork by dirkpetersen)"
 
 html_static_path = ['_static']
 html_css_files = ['logo.css', 'custom.css']
@@ -132,6 +132,17 @@ html_theme_options = {
     ],
     "icon_links_label": "Quick Links",  # screen reader label
     "use_download_button": False,
+    # Attribution banner on every page of the fork documentation.
+    "announcement": (
+        'This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the '
+        '<a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, '
+        'Ghent University, Belgium</a>. The original project is at '
+        '<a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its '
+        'documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. '
+        'Please cite the original paper: L. Moreels et al., '
+        '<a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible '
+        'GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.'
+    ),
 }
 
 def setup(app):

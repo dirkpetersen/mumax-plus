@@ -8,7 +8,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>mumax+ &#8212; mumax⁺</title>
+    <title>mumax+ &#8212; mumax⁺ (fork by dirkpetersen)</title>
   
   
   
@@ -58,11 +58,11 @@
     <link rel="icon" href="_static/nimble-plus.png"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
-    <link rel="next" title="Installation" href="install.html" />
+    <link rel="next" title="About this fork" href="about_fork.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="" />
-    <meta name="docbuild:last-update" content="2026-10-19, v1.2.2"/>
+    <meta name="docbuild:last-update" content="2026-12-17, v1.2.2"/>
   </head>
   
   
@@ -100,6 +100,9 @@
   <div class="pst-async-banner-revealer d-none">
   <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
 </div>
+<aside class="bd-header-announcement" aria-label="Announcement">
+  <div class="bd-header-announcement__content">This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the <a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University, Belgium</a>. The original project is at <a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. Please cite the original paper: L. Moreels et al., <a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.</div>
+</aside>
 
   
     <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
@@ -143,8 +146,8 @@
       
     
     
-    <img src="_static/nimble-plus.png" class="logo__image only-light" alt="mumax⁺ - Home"/>
-    <img src="_static/nimble-plus.png" class="logo__image only-dark pst-js-only" alt="mumax⁺ - Home"/>
+    <img src="_static/nimble-plus.png" class="logo__image only-light" alt="mumax⁺ (fork by dirkpetersen) - Home"/>
+    <img src="_static/nimble-plus.png" class="logo__image only-dark pst-js-only" alt="mumax⁺ (fork by dirkpetersen) - Home"/>
   
   
 </a></div>
@@ -197,6 +200,7 @@
         <div class="sidebar-primary-item"><nav class="bd-links bd-docs-nav" aria-label="Main">
     <div class="bd-toc-item navbar-nav active">
         <ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="about_fork.html">About this fork</a></li>
 <li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
 </ul>
 <ul class="nav bd-sidenav">
@@ -363,6 +367,8 @@
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-to-cite">How to cite</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#licence">Licence</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#welcome-to-the-documentation">Welcome to the documentation!</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#citations">Citations</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-performance">GPU Performance</a></li>
@@ -382,6 +388,55 @@
                   
   <section id="mumax">
 <h1>mumax<sup>+</sup><a class="headerlink" href="#mumax" title="Link to this heading">#</a></h1>
+<div class="admonition important">
+<p class="admonition-title">Important</p>
+<p><strong>This is a fork of mumax⁺.</strong> The original mumax⁺ is made by the
+<a class="reference external" href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University, Belgium</a>. All credit for
+mumax⁺ goes to its authors.</p>
+<ul class="simple">
+<li><p>Original project: <a class="reference external" href="https://github.com/mumax/plus">github.com/mumax/plus</a></p></li>
+<li><p>Original documentation: <a class="reference external" href="https://mumax.github.io/plus/">mumax.github.io/plus</a></p></li>
+<li><p>This fork: <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus">github.com/dirkpetersen/mumax-plus</a>.
+Read <a class="reference internal" href="about_fork.html"><span class="doc">About this fork</span></a> for what the fork adds.</p></li>
+</ul>
+<p><strong>Please cite the original paper</strong> if you use mumax⁺, also when you use
+this fork:</p>
+<blockquote>
+<div><p>Lars Moreels, Ian Lateur, Diego De Gusem, Jeroen Mulkers, Jonathan Maes,
+Milorad V. Milošević, Jonathan Leliaert and Bartel Van Waeyenberge,
+“mumax+: extensible GPU-accelerated micromagnetics and beyond”,
+<em>npj Computational Materials</em> <strong>12</strong>, 71 (2026).
+<a class="reference external" href="https://doi.org/10.1038/s41524-025-01893-y">doi:10.1038/s41524-025-01893-y</a></p>
+</div></blockquote>
+</div>
+<section id="how-to-cite">
+<h2>How to cite<a class="headerlink" href="#how-to-cite" title="Link to this heading">#</a></h2>
+<p>BibTeX for the paper above (made from the <code class="docutils literal notranslate"><span class="pre">CITATION.cff</span></code> file of the
+original project):</p>
+<div class="highlight-bibtex notranslate"><div class="highlight"><pre><span></span><span class="nc">@article</span><span class="p">{</span><span class="nl">moreels2026mumaxplus</span><span class="p">,</span>
+<span class="w">  </span><span class="na">author</span><span class="w">  </span><span class="p">=</span><span class="w"> </span><span class="s">{Moreels, Lars and Lateur, Ian and De Gusem, Diego and</span>
+<span class="s">             Mulkers, Jeroen and Maes, Jonathan and Milo{\v{s}}evi{\&#39;c}, Milorad V. and</span>
+<span class="s">             Leliaert, Jonathan and Van Waeyenberge, Bartel}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">title</span><span class="w">   </span><span class="p">=</span><span class="w"> </span><span class="s">{mumax+: extensible GPU-accelerated micromagnetics and beyond}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">journal</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{npj Computational Materials}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">volume</span><span class="w">  </span><span class="p">=</span><span class="w"> </span><span class="s">{12}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">pages</span><span class="w">   </span><span class="p">=</span><span class="w"> </span><span class="s">{71}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">year</span><span class="w">    </span><span class="p">=</span><span class="w"> </span><span class="s">{2026}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">doi</span><span class="w">     </span><span class="p">=</span><span class="w"> </span><span class="s">{10.1038/s41524-025-01893-y}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">url</span><span class="w">     </span><span class="p">=</span><span class="w"> </span><span class="s">{https://www.nature.com/articles/s41524-025-01893-y}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The software itself is cited as “mumax⁺” by Jeroen Mulkers, Lars Moreels, Ian
+Lateur and Diego De Gusem (<code class="docutils literal notranslate"><span class="pre">CITATION.cff</span></code>, version 1.2.2), at
+<a class="github reference external" href="https://github.com/mumax/plus">mumax/plus</a>.</p>
+</section>
+<section id="licence">
+<h2>Licence<a class="headerlink" href="#licence" title="Link to this heading">#</a></h2>
+<p>mumax⁺ is free software under the
+<a class="reference external" href="https://github.com/mumax/plus/blob/master/LICENSE">GNU General Public License, version 3</a>.
+This fork uses the same licence, without change.</p>
+</section>
 <section id="welcome-to-the-documentation">
 <h2>Welcome to the documentation!<a class="headerlink" href="#welcome-to-the-documentation" title="Link to this heading">#</a></h2>
 <p><a class="reference external" href="https://github.com/mumax/plus">mumax⁺</a> is a versatile and extensible
@@ -588,6 +643,7 @@ benchmarks, as they allow us to estimate and display error bars in the figure.</
 <h2>Contents<a class="headerlink" href="#contents" title="Link to this heading">#</a></h2>
 <div class="toctree-wrapper compound">
 <ul>
+<li class="toctree-l1"><a class="reference internal" href="about_fork.html">About this fork</a></li>
 <li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
 </ul>
 </div>
@@ -682,11 +738,11 @@ benchmarks, as they allow us to estimate and display error bars in the figure.</
                   
 <div class="prev-next-area">
     <a class="right-next"
-       href="install.html"
+       href="about_fork.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Installation</p>
+        <p class="prev-next-title">About this fork</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
@@ -708,6 +764,8 @@ benchmarks, as they allow us to estimate and display error bars in the figure.</
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-to-cite">How to cite</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#licence">Licence</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#welcome-to-the-documentation">Welcome to the documentation!</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#citations">Citations</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-performance">GPU Performance</a></li>
@@ -740,7 +798,7 @@ By the DyNaMat group, Ghent University, Belgium.
   
   <div class="footer-item">
     <p class="last-updated">
-  Last updated on 2026-10-19, v1.2.2.
+  Last updated on 2026-12-17, v1.2.2.
   <br/>
 </p>
   </div>
