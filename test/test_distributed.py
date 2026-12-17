@@ -59,7 +59,9 @@ def test_split_equals_single(case, nproc, tmp_path):
 
 @needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3, 5])
-@pytest.mark.parametrize("case", ["demag", "demag_pbc", "demag_thin"])
+@pytest.mark.parametrize(
+    "case", ["demag", "demag_pbc", "demag_thin", "demag_narrow", "evolve_demag"]
+)
 def test_demag_split_equals_single(case, nproc, tmp_path):
     # another FFT: equal up to rounding, relative to the largest value
     split = run_split(case, nproc, tmp_path)

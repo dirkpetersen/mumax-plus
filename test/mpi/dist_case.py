@@ -90,6 +90,20 @@ def case_demag(distributed, size=(20, 13, 3), pbc=False):
     return {"h": m.demag_field(), "energy": np.array(m.demag_energy())}
 
 
+def case_evolve_demag(distributed):
+    world = World((3e-9, 3e-9, 3e-9), distributed=distributed)
+    n = (24, 17, 2)
+    m = Ferromagnet(world, Grid(n))  # demag on
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.alpha = 0.1
+    m.magnetization = random_m((n[2], n[1], n[0]))
+    world.timesolver.timestep = 1e-13  # fixed: the demag is not bitwise equal
+    world.timesolver.adaptive_timestep = False
+    world.timesolver.steps(20)
+    return {"m": m.magnetization(), "energy": np.array(m.total_energy())}
+
+
 def case_dmi_callable(distributed):
     world = World((1e-9, 1e-9, 1e-9), distributed=distributed)
     m = magnet(world, (16, 15, 2))
@@ -141,6 +155,8 @@ CASES = {
     "demag_pbc": lambda d: case_demag(d, size=(16, 12, 1), pbc=True),
     "demag_thin": lambda d: case_demag(d, size=(64, 48, 1)),
     "dmi_callable": case_dmi_callable,
+    "evolve_demag": case_evolve_demag,
+    "demag_narrow": lambda d: case_demag(d, size=(2, 12, 1)),
 }
 
 

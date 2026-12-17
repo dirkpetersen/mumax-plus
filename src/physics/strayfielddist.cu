@@ -50,6 +50,7 @@ Field StrayFieldDistExecutor::exec() const {
 #include "dist.hpp"
 #include "ferromagnet.hpp"
 #include "gpubuffer.hpp"
+#include "gpumemorypool.hpp"
 #include "parameter.hpp"
 #include "variable.hpp"
 #include "world.hpp"
@@ -80,10 +81,6 @@ void checkMpi(int code) {
   if (code != MPI_SUCCESS)
     throw std::runtime_error("MPI error " + std::to_string(code) +
                              " in the distributed demag");
-}
-
-int ceilBlocks(long n) {
-  return std::max(1, static_cast<int>((n + 255) / 256));
 }
 
 // msat * m of the owned rows of a split Field [z][nyLocal][x] -> FFT buffer
@@ -379,6 +376,10 @@ StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
   // magnet rows: the same split as the System
   std::vector<int> rows = rowCounts(impl_->size.y, distSize());
   impl_->fft.reset(new DistFFT(rows, rows, p.y, p.z, p.x));
+  // the kernels below are launched with int sizes
+  long kernelRows = (p.y + distSize() - 1) / distSize() + 1;
+  if (impl_->fft->slab > INT_MAX || kernelRows * p.z * p.x > INT_MAX)
+    throw std::runtime_error("distributed demag: too many cells per rank");
 }
 
 StrayFieldDistExecutor::~StrayFieldDistExecutor() {}
@@ -387,7 +388,7 @@ Field StrayFieldDistExecutor::exec() const {
   Impl& d = *impl_;
   DistFFT& fft = *d.fft;
   long nPad = static_cast<long>(fft.nyl) * d.pz * d.px;
-  if (!d.kernelDone) {
+  if (!d.kernelDone) {  // in a scope: its buffers go back to the pool at the end
     // this rank's rows of the kernel, computed on a sub-grid (the kernel only
     // depends on the absolute coordinates), then transformed
     DistFFT fk(rowCounts(d.py, fft.P), std::vector<int>(fft.P, 0), d.py, d.pz, d.px);
@@ -408,6 +409,10 @@ Field StrayFieldDistExecutor::exec() const {
                    d.pz, d.px);
       fk.forward(r.get(), d.kfft.get() + c * fk.slab, packed.get());
     }
+  }
+  if (!d.kernelDone) {
+    // give the scratch memory of the kernel build back to the GPU
+    memoryPool.releaseUnused();
     d.kernelDone = true;
   }
 

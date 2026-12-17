@@ -83,7 +83,7 @@ Ferromagnet::Ferromagnet(std::shared_ptr<System> system_ptr,
   curandCreateGenerator(&randomGenerator, CURAND_RNG_PSEUDO_DEFAULT);
   thermalSeed = static_cast<int>(
       std::chrono::high_resolution_clock::now().time_since_epoch().count());
-  curandSetPseudoRandomGeneratorSeed(randomGenerator, thermalSeed);
+  setThermalSeed(thermalSeed);  // adds the rank when split
 }
 
 Ferromagnet::Ferromagnet(MumaxWorld* world,
@@ -104,7 +104,7 @@ Ferromagnet::~Ferromagnet() {
 void Ferromagnet::resetNoiseGenerator() {
   curandDestroyGenerator(randomGenerator);
   curandCreateGenerator(&randomGenerator, CURAND_RNG_PSEUDO_DEFAULT);
-  curandSetPseudoRandomGeneratorSeed(randomGenerator, thermalSeed);
+  setThermalSeed(thermalSeed);  // adds the rank when split
 }
 const Variable* Ferromagnet::magnetization() const {
   return &magnetization_;
