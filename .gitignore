@@ -19,3 +19,6 @@ test/*.ovf
 docs/diagrams/puml
 examples/bench.txt
 docs/_static/bench.html
+
+# local review of a grant proposal, not for publication
+proposal-review.md
