@@ -8,6 +8,9 @@ a functional test).
   (nz = 1) and any size work. Ranks must be <= ny and <= px/2 + 1.
 - m and h use the mumax-plus Field layout [z][y rows of this rank][x]. The
   pad and unpad kernels reorder to a private [y][z][x] FFT buffer.
+- Source and destination magnets can differ in size (stray field between
+  magnets): m comes in with the source row split, h goes out with the
+  destination row split. The offset between the magnets is part of the kernel.
 - The padded grid follows `StrayFieldKernel::kernelGrid`: m is in the first n
   cells of each axis, h is read from the last n cells.
 - Forward: pad in z and x only, 2D R2C FFT over (z, x) per local y row,
@@ -22,8 +25,9 @@ Checks:
 
 - `ref`: rank 0 computes one 3D FFT convolution of the full grid and compares.
   Small grids only.
-- `delta`: K is a shifted identity, so h must equal m. Every rank checks its
-  own rows. Works for grids larger than one GPU.
+- `delta`: K is a shifted identity, so h at a destination cell must equal m at
+  the same source cell (0 outside the source). Every rank computes the
+  expected values itself and checks its own rows. Works for grids larger than one GPU.
 
 Build and run (CUDA and MPI from the pixi environment; add `-DFP64` for double
 precision, the delta error is then about 1e-15):
@@ -31,7 +35,8 @@ precision, the delta error is then about 1e-15):
 ```bash
 nvcc -O2 -std=c++17 -arch=native -I$CONDA_PREFIX/include distconv.cu -o distconv \
     -L$CONDA_PREFIX/lib -Xlinker -rpath,$CONDA_PREFIX/lib -lmpi -lcufft
-mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps]
+mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps [dx dy dz]]
+mpirun --oversubscribe -np 3 ./distconv 101 30 1 ref 2 50 40 1   # other destination
 mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 ```
 

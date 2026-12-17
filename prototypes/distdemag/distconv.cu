@@ -60,9 +60,9 @@ static void check(long code, const char* what, int line) {
 
 static int blocks(long n) { return static_cast<int>((n + 255) / 256); }
 
-// Padded size as in StrayFieldKernel::kernelGrid for src == dst.
-static int paddedSize(int n) {
-  int p = 2 * n - 1;
+// Padded size as in StrayFieldKernel::kernelGrid: src + dst - 1, made even if > 5.
+static int paddedSize(int ns, int nd) {
+  int p = ns + nd - 1;
   return (p > 5 && p % 2 == 1) ? p + 1 : p;
 }
 
@@ -154,41 +154,46 @@ struct Comm {
   int P, rank;
 };
 
-// Plans and buffers for one input row split (magnet rows or kernel rows).
+// Plans and buffers for one input row split (source magnet rows or kernel
+// rows) and one output row split (destination magnet rows).
 struct DistFFT {
   Comm cm;
   int py, pz, px, pxc;
   std::vector<int> rowStart, rowCount;  // input rows per rank
+  std::vector<int> outStart, outCount;  // output rows per rank
   std::vector<int> xcStart, xcCount;    // complex x columns per rank
-  int nyl, nxs;                         // own rows, own columns
-  long stage1;                          // complex values in [nyl][pz][pxc]
+  int nyl, nylOut, nxs;                 // own input rows, output rows, columns
+  long stage1;                          // complex values in [max rows][pz][pxc]
   long slab;                            // complex values in [py][pz][nxs]
   cufftHandle plan1F = 0, plan1B = 0, planY = 0;
   complex* c1;
   std::vector<complex> hostSend, hostRecv;
 
-  DistFFT(Comm cm_, int nyIn, int py_, int pz_, int px_)
+  DistFFT(Comm cm_, int nyIn, int nyOut, int py_, int pz_, int px_)
       : cm(cm_), py(py_), pz(pz_), px(px_), pxc(px_ / 2 + 1) {
     for (int r = 0; r < cm.P; r++) {
       rowStart.push_back(splitStart(nyIn, cm.P, r));
       rowCount.push_back(splitCount(nyIn, cm.P, r));
+      outStart.push_back(splitStart(nyOut, cm.P, r));
+      outCount.push_back(splitCount(nyOut, cm.P, r));
       xcStart.push_back(splitStart(pxc, cm.P, r));
       xcCount.push_back(splitCount(pxc, cm.P, r));
     }
     nyl = rowCount[cm.rank];
+    nylOut = outCount[cm.rank];
     nxs = xcCount[cm.rank];
-    stage1 = static_cast<long>(nyl) * pz * pxc;
+    stage1 = static_cast<long>(std::max(nyl, nylOut)) * pz * pxc;
     slab = static_cast<long>(py) * pz * nxs;
     if (pz > 1) {
       int n2[2] = {pz, px};
       CK(cufftPlanMany(&plan1F, 2, n2, nullptr, 1, pz * px, nullptr, 1, pz * pxc,
                        R2C, nyl));
       CK(cufftPlanMany(&plan1B, 2, n2, nullptr, 1, pz * pxc, nullptr, 1, pz * px,
-                       C2R, nyl));
+                       C2R, nylOut));
     } else {
       int n1[1] = {px};
       CK(cufftPlanMany(&plan1F, 1, n1, nullptr, 1, px, nullptr, 1, pxc, R2C, nyl));
-      CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nyl));
+      CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nylOut));
     }
     if (py > 1) {  // a length 1 FFT is the identity
       int n1[1] = {py};
@@ -237,7 +242,7 @@ struct DistFFT {
     CK(execR2C(plan1F, in, c1));
     // block for rank s: [nyl][pz][xc of s]
     std::vector<long> sc(cm.P), sd(cm.P), rc(cm.P), rd(cm.P);
-    long pos = 0;
+    long pos = 0;  // in packed
     for (int s = 0; s < cm.P; s++) {
       sc[s] = static_cast<long>(nyl) * pz * xcCount[s];
       sd[s] = pos;
@@ -260,19 +265,19 @@ struct DistFFT {
       CK(execC2C(planY, out, out, CUFFT_FORWARD));
   }
 
-  // complex [py][pz][nxs] -> real [nyl][pz][px], unscaled. `in` is overwritten.
-  // Rank q gets rows oy + rowStart[q] ... of the result.
+  // complex [py][pz][nxs] -> real [nylOut][pz][px], unscaled. `in` is overwritten.
+  // Rank q gets rows oy + outStart[q] ... of the result.
   void backward(complex* in, real* out, complex* packed, int oy) {
     if (planY)
       CK(execC2C(planY, in, in, CUFFT_INVERSE));
     std::vector<long> sc(cm.P), sd(cm.P), rc(cm.P), rd(cm.P);
     long rpos = 0;
     for (int q = 0; q < cm.P; q++) {
-      sc[q] = static_cast<long>(rowCount[q]) * pz * nxs;
-      sd[q] = static_cast<long>(oy + rowStart[q]) * pz * nxs;
+      sc[q] = static_cast<long>(outCount[q]) * pz * nxs;
+      sd[q] = static_cast<long>(oy + outStart[q]) * pz * nxs;
     }
     for (int s = 0; s < cm.P; s++) {
-      rc[s] = static_cast<long>(nyl) * pz * xcCount[s];
+      rc[s] = static_cast<long>(nylOut) * pz * xcCount[s];
       rd[s] = rpos;
       rpos += rc[s];
     }
@@ -281,7 +286,7 @@ struct DistFFT {
       if (rc[s] > 0)
         CK(cudaMemcpy2D(c1 + xcStart[s], pxc * sizeof(complex), packed + rd[s],
                         xcCount[s] * sizeof(complex),
-                        xcCount[s] * sizeof(complex), static_cast<size_t>(nyl) * pz,
+                        xcCount[s] * sizeof(complex), static_cast<size_t>(nylOut) * pz,
                         cudaMemcpyDeviceToDevice));
     CK(execC2R(plan1B, c1, out));
   }
@@ -304,32 +309,38 @@ int main(int argc, char** argv) {
 
   if (argc < 5) {
     if (cm.rank == 0)
-      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta [repetitions]\n");
+      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta [repetitions [dx dy dz]]\n"
+                           "  n: source magnet, d: destination magnet (default: same)\n");
     MPI_Finalize();
     return 1;
   }
   int nx = std::atoi(argv[1]), ny = std::atoi(argv[2]), nz = std::atoi(argv[3]);
   bool delta = std::strcmp(argv[4], "delta") == 0;
   int reps = argc > 5 ? std::max(1, std::atoi(argv[5])) : 5;
-  int px = paddedSize(nx), py = paddedSize(ny), pz = paddedSize(nz);
-  if (nx < 1 || ny < 1 || nz < 1 || cm.P > ny || cm.P > px / 2 + 1) {
+  int dx = argc > 8 ? std::atoi(argv[6]) : nx;
+  int dy = argc > 8 ? std::atoi(argv[7]) : ny;
+  int dz = argc > 8 ? std::atoi(argv[8]) : nz;
+  int px = paddedSize(nx, dx), py = paddedSize(ny, dy), pz = paddedSize(nz, dz);
+  if (std::min({nx, ny, nz, dx, dy, dz}) < 1 || cm.P > std::min(ny, dy) ||
+      cm.P > px / 2 + 1) {
     if (cm.rank == 0)
-      std::fprintf(stderr, "need sizes >= 1, ranks <= ny and ranks <= px/2+1\n");
+      std::fprintf(stderr, "need sizes >= 1, ranks <= ny, dy and px/2+1\n");
     MPI_Finalize();
     return 1;
   }
 
-  DistFFT fm(cm, ny, py, pz, px);  // magnet rows
-  int nyl = fm.nyl;
-  long nM = static_cast<long>(nyl) * nz * nx;  // local magnet cells
-  long nR = static_cast<long>(nyl) * pz * px;  // local padded (z, x) cells
+  DistFFT fm(cm, ny, dy, py, pz, px);  // source rows in, destination rows out
+  int nyl = fm.nyl, nylOut = fm.nylOut;
+  long nM = static_cast<long>(nyl) * nz * nx;     // local source cells
+  long nH = static_cast<long>(nylOut) * dz * dx;  // local destination cells
+  long nR = static_cast<long>(std::max(nyl, nylOut)) * pz * px;  // padded (z, x) buffer
   complex *kf, *packed;
   CK(cudaMalloc(&kf, 6 * fm.slab * sizeof(complex)));
 
   // Kernel: real space on this rank's padded rows, transform, then free the
   // real-space kernel and its plans before the m and h buffers are made.
   {
-    DistFFT fk(cm, py, py, pz, px);  // kernel rows (whole padded grid)
+    DistFFT fk(cm, py, py, py, pz, px);  // kernel rows (whole padded grid)
     if (fk.slab != fm.slab)  // same xc split, so the same k-space layout
       CK(1);
     long nK = static_cast<long>(fk.nyl) * pz * px;
@@ -337,7 +348,7 @@ int main(int argc, char** argv) {
     CK(cudaMalloc(&k, 6 * nK * sizeof(real)));
     CK(cudaMalloc(&packed, std::max(fk.stage1, fk.slab) * sizeof(complex)));
     k_fillK<<<blocks(nK), 256>>>(k, nK, static_cast<long>(fk.rowStart[cm.rank]) * pz * px,
-                                 delta, pz, px, py - ny, pz - nz, px - nx);
+                                 delta, pz, px, py - dy, pz - dz, px - dx);
     for (int c = 0; c < 6; c++)
       fk.forward(k + c * nK, kf + c * fk.slab, packed);
     CK(cudaFree(k));
@@ -348,25 +359,26 @@ int main(int argc, char** argv) {
   complex* mf;
   CK(cudaMalloc(&packed, std::max(fm.stage1, fm.slab) * sizeof(complex)));
   CK(cudaMalloc(&m, 3 * nM * sizeof(real)));
-  CK(cudaMalloc(&h, 3 * nM * sizeof(real)));
+  CK(cudaMalloc(&h, 3 * nH * sizeof(real)));
   CK(cudaMalloc(&r, nR * sizeof(real)));
   CK(cudaMalloc(&mf, 3 * fm.slab * sizeof(complex)));
 
   k_fillM<<<blocks(nM), 256>>>(m, nM, nyl, nx, fm.rowStart[cm.rank], ny);
   real scale = real(1) / (static_cast<real>(px) * py * pz);
+  long nRin = static_cast<long>(nyl) * pz * px;
 
   double t = 0;
   for (int rep = 0; rep <= reps; rep++) {
     MPI_Barrier(MPI_COMM_WORLD);
     double t0 = MPI_Wtime();
     for (int c = 0; c < 3; c++) {
-      k_pad<<<blocks(nR), 256>>>(r, m + c * nM, nR, nyl, nz, nx, pz, px);
+      k_pad<<<blocks(nRin), 256>>>(r, m + c * nM, nRin, nyl, nz, nx, pz, px);
       fm.forward(r, mf + c * fm.slab, packed);
     }
     k_apply<<<blocks(fm.slab), 256>>>(mf, mf, kf, fm.slab);
     for (int c = 0; c < 3; c++) {
-      fm.backward(mf + c * fm.slab, r, packed, py - ny);
-      k_unpad<<<blocks(nM), 256>>>(h + c * nM, r, nM, nyl, nz, nx, pz, px, scale);
+      fm.backward(mf + c * fm.slab, r, packed, py - dy);
+      k_unpad<<<blocks(nH), 256>>>(h + c * nH, r, nH, nylOut, dz, dx, pz, px, scale);
     }
     CK(cudaDeviceSynchronize());
     MPI_Barrier(MPI_COMM_WORLD);
@@ -374,8 +386,8 @@ int main(int argc, char** argv) {
       t += MPI_Wtime() - t0;
   }
 
-  std::vector<real> hLocal(3 * nM), want;
-  CK(cudaMemcpy(hLocal.data(), h, 3 * nM * sizeof(real), cudaMemcpyDeviceToHost));
+  std::vector<real> hLocal(3 * nH), want;
+  CK(cudaMemcpy(hLocal.data(), h, 3 * nH * sizeof(real), cudaMemcpyDeviceToHost));
   double maxDiff = 0, maxRef = 0;
   auto compare = [&](const std::vector<real>& got, const std::vector<real>& ref) {
     for (size_t i = 0; i < ref.size(); i++) {
@@ -386,35 +398,46 @@ int main(int argc, char** argv) {
     }
   };
 
-  if (delta) {  // h must equal m, checked by every rank
-    want.resize(3 * nM);
-    CK(cudaMemcpy(want.data(), m, 3 * nM * sizeof(real), cudaMemcpyDeviceToHost));
+  if (delta) {
+    // h at destination cell i must equal m at source cell i (0 outside the
+    // source), computed here from the test values, checked by every rank.
+    want.resize(3 * nH);
+    for (int c = 0; c < 3; c++)
+      for (long z = 0; z < dz; z++)
+        for (int yl = 0; yl < nylOut; yl++)
+          for (int x = 0; x < dx; x++) {
+            long y = fm.outStart[cm.rank] + yl;
+            bool inSrc = z < nz && y < ny && x < nx;
+            want[c * nH + (z * nylOut + yl) * dx + x] =
+                inSrc ? testValue((z * ny + y) * nx + x, c, 1) : real(0);
+          }
     compare(hLocal, want);
     double local[2] = {maxDiff, maxRef}, global[2];
     CK(MPI_Reduce(local, global, 2, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD));
     maxDiff = global[0];
     maxRef = global[1];
   } else {  // gather h on rank 0 and compare with one 3D FFT convolution
-    long nAll = static_cast<long>(ny) * nz * nx;
+    long nAll = static_cast<long>(ny) * nz * nx;    // source cells
+    long nAllD = static_cast<long>(dy) * dz * dx;  // destination cells
     std::vector<int> counts, displs;
     for (int q = 0; q < cm.P; q++) {
-      counts.push_back(fm.rowCount[q] * nz * nx);
-      displs.push_back(fm.rowStart[q] * nz * nx);
+      counts.push_back(fm.outCount[q] * dz * dx);
+      displs.push_back(fm.outStart[q] * dz * dx);
     }
-    std::vector<real> blocksAll(cm.rank == 0 ? 3 * nAll : 0), hAll(blocksAll.size());
+    std::vector<real> blocksAll(cm.rank == 0 ? 3 * nAllD : 0), hAll(blocksAll.size());
     for (int c = 0; c < 3; c++)
-      CK(MPI_Gatherv(hLocal.data() + c * nM, static_cast<int>(nM), MPI_REAL_T,
-                     cm.rank == 0 ? blocksAll.data() + c * nAll : nullptr, counts.data(),
+      CK(MPI_Gatherv(hLocal.data() + c * nH, static_cast<int>(nH), MPI_REAL_T,
+                     cm.rank == 0 ? blocksAll.data() + c * nAllD : nullptr, counts.data(),
                      displs.data(), MPI_REAL_T, 0, MPI_COMM_WORLD));
     // rank q sent [z][rows of q][x]; put it in the global Field layout [z][y][x]
     if (cm.rank == 0)
       for (int c = 0; c < 3; c++)
         for (int q = 0; q < cm.P; q++)
-          for (long z = 0; z < nz; z++)
-            for (int yl = 0; yl < fm.rowCount[q]; yl++)
-              for (int x = 0; x < nx; x++)
-                hAll[c * nAll + (z * ny + fm.rowStart[q] + yl) * nx + x] =
-                    blocksAll[c * nAll + displs[q] + (z * fm.rowCount[q] + yl) * nx + x];
+          for (long z = 0; z < dz; z++)
+            for (int yl = 0; yl < fm.outCount[q]; yl++)
+              for (int x = 0; x < dx; x++)
+                hAll[c * nAllD + (z * dy + fm.outStart[q] + yl) * dx + x] =
+                    blocksAll[c * nAllD + displs[q] + (z * fm.outCount[q] + yl) * dx + x];
     if (cm.rank == 0) {
       long nP = static_cast<long>(py) * pz * px, nc = static_cast<long>(py) * pz * (px / 2 + 1);
       real *M, *K, *MP, *H;
@@ -422,7 +445,7 @@ int main(int argc, char** argv) {
       CK(cudaMalloc(&M, 3 * nAll * sizeof(real)));
       CK(cudaMalloc(&MP, 3 * nP * sizeof(real)));
       CK(cudaMalloc(&K, 6 * nP * sizeof(real)));
-      CK(cudaMalloc(&H, 3 * nAll * sizeof(real)));
+      CK(cudaMalloc(&H, 3 * nAllD * sizeof(real)));
       CK(cudaMalloc(&MF, 3 * nc * sizeof(complex)));
       CK(cudaMalloc(&KF, 6 * nc * sizeof(complex)));
       k_fillM<<<blocks(nAll), 256>>>(M, nAll, ny, nx, 0, ny);
@@ -444,13 +467,13 @@ int main(int argc, char** argv) {
       k_apply<<<blocks(nc), 256>>>(MF, MF, KF, nc);
       for (int c = 0; c < 3; c++) {
         CK(execC2R(pb, MF + c * nc, MP + c * nP));
-        // unpad also in y: the last ny rows
-        k_unpad<<<blocks(nAll), 256>>>(H + c * nAll,
-                                       MP + c * nP + static_cast<long>(py - ny) * pz * px,
-                                       nAll, ny, nz, nx, pz, px, scale);
+        // unpad also in y: the last dy rows
+        k_unpad<<<blocks(nAllD), 256>>>(H + c * nAllD,
+                                        MP + c * nP + static_cast<long>(py - dy) * pz * px,
+                                        nAllD, dy, dz, dx, pz, px, scale);
       }
-      want.resize(3 * nAll);
-      CK(cudaMemcpy(want.data(), H, 3 * nAll * sizeof(real), cudaMemcpyDeviceToHost));
+      want.resize(3 * nAllD);
+      CK(cudaMemcpy(want.data(), H, 3 * nAllD * sizeof(real), cudaMemcpyDeviceToHost));
       compare(hAll, want);
     }
   }
@@ -458,9 +481,9 @@ int main(int argc, char** argv) {
   if (cm.rank == 0) {
     double rel = maxDiff / maxRef;
     bool ok = rel < tolerance;  // also false for NaN
-    std::printf("magnet %dx%dx%d, padded %dx%dx%d, %d ranks, %d GPUs, %s: %.3f ms per "
-                "convolution, max error / max |h| = %.2e %s (%s)\n",
-                nx, ny, nz, px, py, pz, cm.P, ndev, delta ? "delta" : "ref",
+    std::printf("src %dx%dx%d, dst %dx%dx%d, padded %dx%dx%d, %d ranks, %d GPUs, %s: %.3f "
+                "ms per convolution, max error / max |h| = %.2e %s (%s)\n",
+                nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, delta ? "delta" : "ref",
                 1e3 * t / reps, rel, ok ? "OK" : "FAIL", sizeof(real) == 8 ? "fp64" : "fp32");
     if (!ok)
       MPI_Abort(MPI_COMM_WORLD, 2);
