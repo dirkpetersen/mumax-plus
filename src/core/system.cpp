@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,15 @@ System::System(const World* world,
                GpuBuffer<bool> geometry,
                GpuBuffer<unsigned int> regions)
     : grid_(grid), world_(world), geometry_(geometry), regions_(regions) {
+  // shortcut: cell indices are 32-bit int, upgrade to 64-bit indices for
+  // systems (also padded demag grids) of 2^31 cells or more. Checked in two
+  // steps so that the product itself cannot overflow.
+  long long nxy = static_cast<long long>(grid.size().x) * grid.size().y;
+  if (nxy > INT_MAX || nxy * grid.size().z > INT_MAX) {
+    throw std::invalid_argument(
+        "The grid has too many cells: the number of cells (including the padded "
+        "grid of the demag calculation) must be smaller than 2^31");
+  }
   if (geometry.size() != 0 && geometry.size() != grid_.ncells()) {
     throw std::runtime_error(
         "The size of the geometry buffer does not match the size of the "

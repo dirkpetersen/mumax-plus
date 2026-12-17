@@ -1,6 +1,6 @@
 import pytest
 
-from mumaxplus import Grid
+from mumaxplus import Ferromagnet, Grid, World
 
 
 class TestGrid:
@@ -54,3 +54,12 @@ class TestGrid:
         grid_nondefault_origin = Grid(gridsize, origin)
         assert tuple(grid_default_origin.origin) == (0, 0, 0)
         assert tuple(grid_nondefault_origin.origin) == (-3, 2, 7)
+
+    def test_too_many_cells(self):
+        # A grid alone is only an extent, it allocates nothing.
+        Grid((2048, 1024, 1024))
+        # A magnet on 2^31 cells overflows the 32-bit cell index. No geometry
+        # is given, so this fails before any GPU memory is allocated.
+        world = World((1e-9, 1e-9, 1e-9))
+        with pytest.raises(ValueError):
+            Ferromagnet(world, Grid((2048, 1024, 1024)))
