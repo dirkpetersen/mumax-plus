@@ -5,7 +5,7 @@ magnet split over MPI ranks, one GPU per rank (or several ranks on one GPU for
 a functional test).
 
 - The magnet (nx, ny, nz) is split along y in uneven blocks, so thin films
-  (nz = 1) and any size work. Ranks must be <= ny and <= px/2 + 1.
+  (nz = 1) and any size work. Ranks must be <= ny, dy and px/2 + 1.
 - m and h use the mumax-plus Field layout [z][y rows of this rank][x]. The
   pad and unpad kernels reorder to a private [y][z][x] FFT buffer.
 - Source and destination magnets can differ in size (stray field between
@@ -28,6 +28,8 @@ Checks:
 - `delta`: K is a shifted identity, so h at a destination cell must equal m at
   the same source cell (0 outside the source). Every rank computes the
   expected values itself and checks its own rows. Works for grids larger than one GPU.
+- `corner`: the identity sits in the last kernel cell, so h is m[0] in the last
+  destination cell and 0 elsewhere. This fails if the padded grid is too small.
 
 Build and run (CUDA and MPI from the pixi environment; add `-DFP64` for double
 precision, the delta error is then about 1e-15):
@@ -39,6 +41,12 @@ mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps 
 mpirun --oversubscribe -np 3 ./distconv 101 30 1 ref 2 50 40 1   # other destination
 mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 ```
+
+`runtests.sh ./distconv` runs 11 cases (odd and size 1 grids, uneven splits,
+source and destination of different size) in all three modes; every line must
+end in OK. Negative controls that were run once: an output offset that is wrong
+by one row fails in ref mode; a padded grid that is one cell too small passes
+ref and delta but fails in corner mode.
 
 Known limits:
 

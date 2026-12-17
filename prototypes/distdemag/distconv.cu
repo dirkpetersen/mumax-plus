@@ -1,8 +1,9 @@
 // Prototype: the demag convolution of mumax-plus, split over MPI ranks.
 //
-// The magnet (nx, ny, nz cells) is split along y in uneven blocks, one per
-// rank. The padded grid (px, py, pz) follows StrayFieldKernel::kernelGrid:
-// m sits in the first n cells of each axis, h is read from the last n cells.
+// The source magnet (nx, ny, nz) and the destination magnet (dx, dy, dz; the
+// same for the demag field) are split along y in uneven blocks, one per rank.
+// The padded grid (px, py, pz) follows StrayFieldKernel::kernelGrid: m sits
+// in the first cells of each axis, h is read from the last cells.
 //
 // Forward:  pad in z and x only, 2D R2C FFT over (z, x) per local y row,
 //           Alltoallv transpose to uneven slabs in the complex x axis, zero
@@ -10,13 +11,14 @@
 // Multiply: h_i = sum_j K_ij m_j (K symmetric, 6 components).
 // Backward: the reverse; each rank gets back only its own output rows.
 //
-// Check: "ref" mode compares with one 3D FFT convolution on rank 0 (small
-// grids only); "delta" mode uses K = shifted identity, so h must equal m,
-// and every rank checks its own rows (any grid size).
+// Check: "ref" compares with one 3D FFT convolution on rank 0 (small grids
+// only). "delta" and "corner" use K = shifted identity and every rank checks
+// its own rows (any grid size): with delta, h must equal m; with corner, h is
+// m[0] in the last destination cell and 0 elsewhere, which fails if the
+// padded grid is too small and the convolution wraps around.
 //
 // shortcut: all-to-all goes through host memory, so any MPI works; use
 // CUDA-aware MPI or NCCL when the speed over many GPUs matters.
-// shortcut: single precision only; mumax-plus also needs D2Z/Z2D/Z2Z.
 
 #include <cufft.h>
 #include <mpi.h>
@@ -53,7 +55,7 @@ const double tolerance = 1e-5;
 #define CK(x) check(static_cast<long>(x), #x, __LINE__)
 static void check(long code, const char* what, int line) {
   if (code != 0) {
-    std::fprintf(stderr, "error %ld at line %d: %s\n", code, what, line);
+    std::fprintf(stderr, "error %ld at line %d: %s\n", code, line, what);
     MPI_Abort(MPI_COMM_WORLD, 1);
   }
 }
@@ -150,6 +152,26 @@ __global__ void k_apply(complex* h, const complex* m, const complex* k,
   }
 }
 
+// The same product written out, as in k_apply_kernel_3d of mumax-plus, so the
+// reference does not share the index table of k_apply.
+__global__ void k_applyRef(complex* h, const complex* m, const complex* k, long n) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i >= n)
+    return;
+  complex mx = m[i], my = m[n + i], mz = m[2 * n + i];
+  complex kxx = k[i], kyy = k[n + i], kzz = k[2 * n + i];
+  complex kxy = k[3 * n + i], kxz = k[4 * n + i], kyz = k[5 * n + i];
+  auto mul = [](complex a, complex b) {
+    return complex{a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x};
+  };
+  auto add3 = [](complex a, complex b, complex c) {
+    return complex{a.x + b.x + c.x, a.y + b.y + c.y};
+  };
+  h[i] = add3(mul(kxx, mx), mul(kxy, my), mul(kxz, mz));
+  h[n + i] = add3(mul(kxy, mx), mul(kyy, my), mul(kyz, mz));
+  h[2 * n + i] = add3(mul(kxz, mx), mul(kyz, my), mul(kzz, mz));
+}
+
 struct Comm {
   int P, rank;
 };
@@ -188,12 +210,14 @@ struct DistFFT {
       int n2[2] = {pz, px};
       CK(cufftPlanMany(&plan1F, 2, n2, nullptr, 1, pz * px, nullptr, 1, pz * pxc,
                        R2C, nyl));
-      CK(cufftPlanMany(&plan1B, 2, n2, nullptr, 1, pz * pxc, nullptr, 1, pz * px,
-                       C2R, nylOut));
+      if (nylOut > 0)  // the kernel transform needs no backward plan
+        CK(cufftPlanMany(&plan1B, 2, n2, nullptr, 1, pz * pxc, nullptr, 1, pz * px,
+                         C2R, nylOut));
     } else {
       int n1[1] = {px};
       CK(cufftPlanMany(&plan1F, 1, n1, nullptr, 1, px, nullptr, 1, pxc, R2C, nyl));
-      CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nylOut));
+      if (nylOut > 0)
+        CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nylOut));
     }
     if (py > 1) {  // a length 1 FFT is the identity
       int n1[1] = {py};
@@ -208,7 +232,8 @@ struct DistFFT {
 
   ~DistFFT() {
     cufftDestroy(plan1F);
-    cufftDestroy(plan1B);
+    if (plan1B)
+      cufftDestroy(plan1B);
     if (planY)
       cufftDestroy(planY);
     cudaFree(c1);
@@ -309,13 +334,26 @@ int main(int argc, char** argv) {
 
   if (argc < 5) {
     if (cm.rank == 0)
-      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta [repetitions [dx dy dz]]\n"
+      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta|corner [reps [dx dy dz]]\n"
                            "  n: source magnet, d: destination magnet (default: same)\n");
     MPI_Finalize();
     return 1;
   }
   int nx = std::atoi(argv[1]), ny = std::atoi(argv[2]), nz = std::atoi(argv[3]);
-  bool delta = std::strcmp(argv[4], "delta") == 0;
+  const char* mode = argv[4];
+  bool delta = std::strcmp(mode, "delta") == 0, corner = std::strcmp(mode, "corner") == 0;
+  if (!delta && !corner && std::strcmp(mode, "ref") != 0) {
+    if (cm.rank == 0)
+      std::fprintf(stderr, "unknown mode %s: use ref, delta or corner\n", mode);
+    MPI_Finalize();
+    return 1;
+  }
+  if (argc == 7 || argc == 8) {
+    if (cm.rank == 0)
+      std::fprintf(stderr, "give all three destination sizes dx dy dz\n");
+    MPI_Finalize();
+    return 1;
+  }
   int reps = argc > 5 ? std::max(1, std::atoi(argv[5])) : 5;
   int dx = argc > 8 ? std::atoi(argv[6]) : nx;
   int dy = argc > 8 ? std::atoi(argv[7]) : ny;
@@ -340,15 +378,18 @@ int main(int argc, char** argv) {
   // Kernel: real space on this rank's padded rows, transform, then free the
   // real-space kernel and its plans before the m and h buffers are made.
   {
-    DistFFT fk(cm, py, py, py, pz, px);  // kernel rows (whole padded grid)
+    DistFFT fk(cm, py, 0, py, pz, px);  // kernel rows (whole padded grid), forward only
     if (fk.slab != fm.slab)  // same xc split, so the same k-space layout
       CK(1);
     long nK = static_cast<long>(fk.nyl) * pz * px;
+    nK += nK % 2;  // cuFFT needs each component aligned to a complex value
     real* k;
     CK(cudaMalloc(&k, 6 * nK * sizeof(real)));
     CK(cudaMalloc(&packed, std::max(fk.stage1, fk.slab) * sizeof(complex)));
     k_fillK<<<blocks(nK), 256>>>(k, nK, static_cast<long>(fk.rowStart[cm.rank]) * pz * px,
-                                 delta, pz, px, py - dy, pz - dz, px - dx);
+                                 delta || corner, pz, px,
+                                 corner ? py - 1 : py - dy, corner ? pz - 1 : pz - dz,
+                                 corner ? px - 1 : px - dx);
     for (int c = 0; c < 6; c++)
       fk.forward(k + c * nK, kf + c * fk.slab, packed);
     CK(cudaFree(k));
@@ -398,9 +439,10 @@ int main(int argc, char** argv) {
     }
   };
 
-  if (delta) {
-    // h at destination cell i must equal m at source cell i (0 outside the
-    // source), computed here from the test values, checked by every rank.
+  if (delta || corner) {
+    // delta: h at destination cell i must equal m at source cell i (0 outside
+    // the source). corner: h is m[0] in the last destination cell, else 0.
+    // Computed here from the test values, checked by every rank.
     want.resize(3 * nH);
     for (int c = 0; c < 3; c++)
       for (long z = 0; z < dz; z++)
@@ -408,8 +450,10 @@ int main(int argc, char** argv) {
           for (int x = 0; x < dx; x++) {
             long y = fm.outStart[cm.rank] + yl;
             bool inSrc = z < nz && y < ny && x < nx;
-            want[c * nH + (z * nylOut + yl) * dx + x] =
-                inSrc ? testValue((z * ny + y) * nx + x, c, 1) : real(0);
+            bool last = z == dz - 1 && y == dy - 1 && x == dx - 1;
+            real v = corner ? (last ? testValue(0, c, 1) : real(0))
+                            : (inSrc ? testValue((z * ny + y) * nx + x, c, 1) : real(0));
+            want[c * nH + (z * nylOut + yl) * dx + x] = v;
           }
     compare(hLocal, want);
     double local[2] = {maxDiff, maxRef}, global[2];
@@ -440,6 +484,7 @@ int main(int argc, char** argv) {
                     blocksAll[c * nAllD + displs[q] + (z * fm.outCount[q] + yl) * dx + x];
     if (cm.rank == 0) {
       long nP = static_cast<long>(py) * pz * px, nc = static_cast<long>(py) * pz * (px / 2 + 1);
+      nP += nP % 2;  // component stride aligned to a complex value for cuFFT
       real *M, *K, *MP, *H;
       complex *MF, *KF;
       CK(cudaMalloc(&M, 3 * nAll * sizeof(real)));
@@ -464,7 +509,7 @@ int main(int argc, char** argv) {
       }
       for (int c = 0; c < 6; c++)
         CK(execR2C(pf, K + c * nP, KF + c * nc));
-      k_apply<<<blocks(nc), 256>>>(MF, MF, KF, nc);
+      k_applyRef<<<blocks(nc), 256>>>(MF, MF, KF, nc);
       for (int c = 0; c < 3; c++) {
         CK(execC2R(pb, MF + c * nc, MP + c * nP));
         // unpad also in y: the last dy rows
@@ -483,7 +528,7 @@ int main(int argc, char** argv) {
     bool ok = rel < tolerance;  // also false for NaN
     std::printf("src %dx%dx%d, dst %dx%dx%d, padded %dx%dx%d, %d ranks, %d GPUs, %s: %.3f "
                 "ms per convolution, max error / max |h| = %.2e %s (%s)\n",
-                nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, delta ? "delta" : "ref",
+                nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, mode,
                 1e3 * t / reps, rel, ok ? "OK" : "FAIL", sizeof(real) == 8 ? "fp64" : "fp32");
     if (!ok)
       MPI_Abort(MPI_COMM_WORLD, 2);

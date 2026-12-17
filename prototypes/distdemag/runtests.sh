@@ -1,0 +1,13 @@
+#!/bin/bash
+# usage: runtests.sh <binary>; runs the prototype test set in ref, delta and corner
+# mode and prints one line per run, or CRASH. All lines must end in OK.
+bin=$1
+for a in '4 32 16 8 2' '7 12 7 2 2' '4 32 16 8 2 20 24 4' '3 101 30 1 2 50 40 1' \
+         '2 9 2 2 2 3 5 7' '5 60 30 3 2 7 5 1' '2 2 3 2 2' '1 1 1 1 2' '2 3 2 1 2 1 3 2' \
+         '3 3 3 3 2' '2 1 2 1 2 2 2 2'; do
+  set -- $a; p=$1; size="$2 $3 $4"; shift 4
+  for mode in ref delta corner; do
+    line=$(mpirun --oversubscribe -np $p $bin $size $mode "$@" 2>&1 | grep -E '^src')
+    echo "${line:-CRASH: -np $p $size $mode $*}"
+  done
+done
