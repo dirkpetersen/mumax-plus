@@ -189,7 +189,7 @@ Field evalSpinTransferTorque(const Ferromagnet* magnet) {
   // possible?
   if (SlonczewskiSTTAssuredZero(magnet))
     cudaLaunch(ncells, k_ZhangLi, torque.cu(), m, msat, pol, xi, alpha, frozenSpins,
-               jcur, magnet->world()->mastergrid());
+               jcur, magnet->world()->stencilGrid());
   else
     cudaLaunch(ncells, k_Slonczewski, torque.cu(), m, msat, pol, lambda, alpha, gamma,
                jcur, epsilonPrime, fixedLayer, freeLayerThickness, frozenSpins,

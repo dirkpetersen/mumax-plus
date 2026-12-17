@@ -5,7 +5,9 @@
 #include <stdexcept>
 #include <vector>
 
+#include "dist.hpp"
 #include "field.hpp"
+#include "system.hpp"
 #include "wrappers.hpp"
 
 #ifdef _MSC_VER  // On Windows, ssize_t is undefined, so declare it manually
@@ -15,7 +17,8 @@ typedef SSIZE_T ssize_t;
 
 void wrap_field(py::module& m) {
   py::class_<Field>(m, "Field")
-      .def_property_readonly("grid", &Field::grid)
+      .def_property_readonly("grid",
+                             [](const Field* f) { return f->system()->globalGrid(); })
       .def_property_readonly("ncomp", &Field::ncomp)
       .def("get", [](const Field* f) { return fieldToArray(*f); })
       .def("set", [](Field* f, py::array_t<real> data) { setArrayInField(*f, data); });
@@ -46,11 +49,10 @@ void setArrayInField(Field& f, py::array_t<real> input) {
 
     f.setData(buffer.data());
   } else if (ndim == 4) {
-    std::vector<int> shape(ndim);
-    shape[0] = f.ncomp();
-    shape[1] = f.grid().size().z;
-    shape[2] = f.grid().size().y;
-    shape[3] = f.grid().size().x;
+    // the data covers the whole grid, also when the field is split over ranks
+    const System& s = *f.system();
+    int3 n = s.globalGrid().size();
+    std::vector<int> shape{f.ncomp(), n.z, n.y, n.x};
 
     for (ssize_t i = 0; i < ndim; i++) {
       if (shape[i] != data.shape(i)) {
@@ -63,7 +65,14 @@ void setArrayInField(Field& f, py::array_t<real> input) {
       }
     }
     py::buffer_info buf = data.request();
-    f.setData(reinterpret_cast<real*>(buf.ptr));
+    if (s.isSplit()) {
+      std::vector<real> local(static_cast<size_t>(f.grid().ncells()) * f.ncomp());
+      sliceRows(buf.ptr, local.data(), sizeof(real), f.ncomp(), n,
+                s.ownedStart() - s.haloLo(), f.grid().size().y);
+      f.setData(local.data());
+    } else {
+      f.setData(reinterpret_cast<real*>(buf.ptr));
+    }
 
   } else {
     throw std::invalid_argument(

@@ -2,6 +2,8 @@ add_library(core STATIC
     butchertableau.cpp
     butchertableau.hpp
     datatypes.hpp 
+    dist.cpp
+    dist.hpp
     dynamicequation.hpp
     dynamicequation.cpp
     dynamic_parameter.hpp
@@ -46,3 +48,10 @@ target_include_directories(core PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES
 target_include_directories(core PUBLIC .)
 
 target_link_libraries(core PUBLIC cudautil physics)
+
+if (MUMAX_MPI)
+    # include dirs and libraries only: the MPI::MPI_CXX target adds compile
+    # options such as -pthread that nvcc rejects
+    target_include_directories(core PUBLIC ${MPI_CXX_INCLUDE_DIRS})
+    target_link_libraries(core PUBLIC ${MPI_CXX_LIBRARIES})
+endif()

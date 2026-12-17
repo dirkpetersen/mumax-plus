@@ -174,11 +174,11 @@ Field evalAtmExchangeField(const Ferromagnet* magnet) {
 
   if (host->getSublatticeIndex(magnet) == 0)
     cudaLaunch(hField.grid().ncells(), k_atmExchangeField, hField.cu(), mag, A1, A2,
-               angle, msat, magnet->world()->mastergrid(), w, inter1, scale1, inter2,
+               angle, msat, magnet->world()->stencilGrid(), w, inter1, scale1, inter2,
                scale2);
   else  // Switch A1 and A2
     cudaLaunch(hField.grid().ncells(), k_atmExchangeField, hField.cu(), mag, A2, A1,
-               angle, msat, magnet->world()->mastergrid(), w, inter2, scale2, inter1,
+               angle, msat, magnet->world()->stencilGrid(), w, inter2, scale2, inter1,
                scale1);
   return hField;
 }

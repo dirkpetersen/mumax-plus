@@ -1,0 +1,121 @@
+"""Cases for test_distributed.py.
+
+Run as ``mpirun -np N python dist_case.py <case> <out.npz>``: the case runs on a
+world split over the N processes, and rank 0 saves the results. ``run(case,
+False)`` gives the same case on one process, for the comparison.
+"""
+
+import sys
+
+import numpy as np
+
+from mumaxplus import Ferromagnet, Grid, World, _cpp
+
+
+def random_m(shape, seed=1):
+    return np.random.default_rng(seed).normal(size=(3, *shape))
+
+
+def magnet(world, size, **kwargs):
+    m = Ferromagnet(world, Grid(size), **kwargs)
+    m.enable_demag = False
+    return m
+
+
+def case_roundtrip(distributed):
+    world = World((1e-9, 1e-9, 1e-9), distributed=distributed)
+    m = magnet(world, (16, 13, 3))
+    m.magnetization = random_m((3, 13, 16))
+    return {"m": m.magnetization(), "grid": np.array(m.grid.size)}
+
+
+def case_exchange(distributed):
+    nx, ny, nz = 20, 17, 2
+    x, y = np.meshgrid(np.arange(nx), np.arange(ny))
+    disk = (x - nx / 2) ** 2 + (y - ny / 2) ** 2 < (ny / 2) ** 2
+    geometry = np.broadcast_to(disk, (nz, ny, nx))
+    regions = np.broadcast_to((y > ny // 2).astype(int), (nz, ny, nx))
+    world = World((1e-9, 1.2e-9, 2e-9), distributed=distributed)
+    m = magnet(world, (nx, ny, nz), geometry=geometry, regions=regions)
+    m.msat = 800e3
+    m.aex = np.random.default_rng(2).uniform(5e-12, 15e-12, (1, nz, ny, nx))
+    m.inter_exchange.set_between(0, 1, 7e-12)
+    m.magnetization = random_m((nz, ny, nx))
+    return {
+        "h": m.exchange_field(),
+        "geometry": m.geometry,
+        "regions": m.regions,
+        "average": np.array(m.magnetization.average()),
+        "energy": np.array(m.exchange_energy()),
+    }
+
+
+def case_evolve(distributed, pbc=False):
+    n = (24, 19, 2)
+    kwargs = {}
+    if pbc:
+        kwargs = dict(mastergrid=Grid((0, n[1], 0)), pbc_repetitions=(0, 1, 0))
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed, **kwargs)
+    m = magnet(world, n)
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.alpha = 0.1
+    m.ku1 = 4e5
+    m.anisU = (0, 0.3, 1)
+    world.bias_magnetic_field = (0.01, 0.02, 0.1)
+    m.magnetization = random_m((n[2], n[1], n[0]))
+    world.timesolver.adaptive_timestep = True
+    world.timesolver.steps(50)
+    return {
+        "m": m.magnetization(),
+        "time": np.array(world.timesolver.time),
+        "timestep": np.array(world.timesolver.timestep),
+        "energy": np.array(m.total_energy()),
+        "average": np.array(m.magnetization.average()),
+    }
+
+
+def refusal(what):
+    """Do one thing that a distributed world refuses; return the error message."""
+    world = World((1e-9, 1e-9, 1e-9), distributed=True)
+    try:
+        if what == "few_rows":
+            magnet(world, (8, 2 * _cpp.mpi_size() - 1, 1))
+        elif what == "demag":
+            magnet(world, (8, 8, 1)).enable_demag = True
+            world.timesolver.steps(1)
+        elif what == "two_magnets":
+            magnet(world, (8, 8, 1), name="a")
+            Ferromagnet(world, Grid((8, 8, 1), origin=(20, 0, 0)), name="b")
+        elif what == "set_pbc":
+            magnet(world, (8, 8, 1))
+            world.set_pbc((1, 0, 0))
+        elif what == "elastodynamics":
+            magnet(world, (8, 8, 1)).enable_elastodynamics = True
+    except Exception as e:
+        return str(e)
+    return ""
+
+
+def case_refusals(distributed):
+    whats = ["few_rows", "demag", "two_magnets", "set_pbc", "elastodynamics"]
+    return {w: np.array(refusal(w) if distributed else "") for w in whats}
+
+
+CASES = {
+    "roundtrip": case_roundtrip,
+    "exchange": case_exchange,
+    "evolve": case_evolve,
+    "evolve_pbc": lambda d: case_evolve(d, pbc=True),
+    "refusals": case_refusals,
+}
+
+
+def run(case, distributed):
+    return CASES[case](distributed)
+
+
+if __name__ == "__main__":
+    result = run(sys.argv[1], True)
+    if _cpp.mpi_rank() == 0:
+        np.savez(sys.argv[2], **result)

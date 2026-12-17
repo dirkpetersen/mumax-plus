@@ -5,6 +5,7 @@
 #include "field.hpp"
 #include "fieldquantity.hpp"
 #include "quantityevaluator.hpp"
+#include "system.hpp"
 #include "wrappers.hpp"
 
 void wrap_fieldquantity(py::module& m) {
@@ -12,7 +13,11 @@ void wrap_fieldquantity(py::module& m) {
       .def_property_readonly("name", &FieldQuantity::name)
       .def_property_readonly("unit", &FieldQuantity::unit)
       .def_property_readonly("ncomp", &FieldQuantity::ncomp)
-      .def_property_readonly("grid", &FieldQuantity::grid)
+      .def_property_readonly("grid",
+                             [](const FieldQuantity* q) {
+                               auto s = q->system();
+                               return s && s->isSplit() ? s->globalGrid() : q->grid();
+                             })
       .def_property_readonly("system", &FieldQuantity::system)
       .def("eval", [](const FieldQuantity* q) { return fieldToArray(q->eval()); })
       // exec does the same as eval but without returning the result (useful for

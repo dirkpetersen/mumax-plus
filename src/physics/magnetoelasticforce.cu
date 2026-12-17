@@ -110,7 +110,7 @@ Field evalMagnetoelasticForce(const Ferromagnet* magnet) {
   CuParameter B2 = magnet->B2.cu();
   CuParameter BChiral = magnet->BChiral.cu();
   real3 w = 1 / magnet->cellsize();
-  Grid mastergrid = magnet->world()->mastergrid();
+  Grid mastergrid = magnet->world()->stencilGrid();
   cudaLaunch(ncells, k_magnetoelasticForce, fField.cu(), m, B1, B2, BChiral, w,
              mastergrid);
   return fField;

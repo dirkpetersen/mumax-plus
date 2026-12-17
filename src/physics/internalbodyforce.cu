@@ -116,7 +116,7 @@ Field evalInternalBodyForce(const Magnet* magnet) {
   Field stressTensor = evalStressTensor(magnet);
   CuBoundaryTraction traction = magnet->boundaryTraction.cu();
   real3 w = 1. / magnet->cellsize();
-  Grid mastergrid = magnet->world()->mastergrid();
+  Grid mastergrid = magnet->world()->stencilGrid();
 
   cudaLaunch(ncells, k_internalBodyForce, fField.cu(), stressTensor.cu(), traction, w,
              mastergrid);

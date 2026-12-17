@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <memory>
 
+#include "dist.hpp"
 #include "system.hpp"
 #include "wrappers.hpp"
 
@@ -24,23 +26,28 @@ py::array_t<T> create_py_array(const System* system, const T* data, int3 size) {
 template <typename T, typename Getter>
 py::array_t<T> get_data(const System* system, Getter getter, T default_value) {
   T* data;
-  int ncells = system->grid().ncells();
+  Grid grid = system->globalGrid();  // the whole system, also when split
+  size_t ncells = grid.ncells();
 
   auto system_data = (system->*getter)();
   if (system_data.size() == 0) {
     data = new T[ncells];
-    for (int i = 0; i < ncells; ++i) {
-      data[i] = default_value;
-    }
+    std::fill_n(data, ncells, default_value);
+  } else if (system->isSplit()) {
+    std::unique_ptr<T[]> local(system_data.getHostCopy());
+    data = new T[ncells];
+    int nyLocal = system->grid().size().y;
+    gatherRows(local.get(), data, sizeof(T), 1, grid.size(), system->ownedStart(),
+               system->haloLo(), nyLocal - system->haloLo() - system->haloHi(), nyLocal);
   } else {
     data = system_data.getHostCopy();
   }
-  return create_py_array(system, data, system->grid().size());
+  return create_py_array(system, data, grid.size());
 }
 
 void wrap_system(py::module& m) {
   py::class_<System, std::shared_ptr<System>>(m, "System")
-      .def_property_readonly("grid", &System::grid)
+      .def_property_readonly("grid", &System::globalGrid)
       .def_property_readonly("time", [](const System& s) { return s.world()->time(); })
       .def_property_readonly("cellsize", &System::cellsize)
       .def("cell_position", &System::cellPosition)

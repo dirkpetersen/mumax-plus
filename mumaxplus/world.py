@@ -1,5 +1,6 @@
 """World imlementation."""
 
+import sys as _sys
 import warnings
 
 import numpy as np
@@ -15,11 +16,31 @@ from .timesolver import TimeSolver
 from .window import Window
 
 
+
+def _abort_all_ranks_on_error():
+    """Stop all MPI processes when one of them raises, so the others do not hang."""
+    hook = _sys.excepthook
+    if getattr(hook, "_mumaxplus_abort", False):
+        return
+
+    def abort_hook(*args):
+        hook(*args)
+        _sys.stderr.flush()
+        _cpp.mpi_abort(1)
+
+    abort_hook._mumaxplus_abort = True
+    _sys.excepthook = abort_hook
+
+
 class World:
     """Construct a world with a given cell size."""
 
     def __init__(
-        self, cellsize, pbc_repetitions=(0, 0, 0), mastergrid: Grid = Grid((0, 0, 0))
+        self,
+        cellsize,
+        pbc_repetitions=(0, 0, 0),
+        mastergrid: Grid = Grid((0, 0, 0)),
+        distributed=False,
     ):
         """
         Parameters
@@ -41,6 +62,14 @@ class World:
             A 0 in `mastergrid` should correspond to a 0 in `pbc_repetitions`.
             All subsequently added magnets need to fit inside this mastergrid.
 
+        distributed : bool, default=False
+            Split the magnet over the processes of an MPI run (along y), for
+            example ``mpirun -np 4 python script.py``. Every process runs the same
+            script and sees the whole magnet. Needs a build with
+            ``MUMAXPLUS_MPI=1``. Supported for now: one ferromagnet, without
+            demag, elastodynamics, conductivity, MFM or a moving window; periodic
+            boundaries must be given here and not changed later.
+
 
         Note
         ----
@@ -59,7 +88,11 @@ class World:
         if not all(isinstance(item, int) for item in pbc_repetitions):
             raise ValueError("All elements of `pbc_repetitions` must be integers.")
 
-        self._impl = _cpp.World(cellsize, mastergrid._impl, pbc_repetitions)
+        self._impl = _cpp.World(
+            cellsize, mastergrid._impl, pbc_repetitions, distributed
+        )
+        if distributed and _cpp.mpi_size() > 1:
+            _abort_all_ranks_on_error()
 
     def __repr__(self):
         """Return World string representation."""

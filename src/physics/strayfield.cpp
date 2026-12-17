@@ -1,6 +1,7 @@
 #include "strayfield.hpp"
 
 #include <memory>
+#include <stdexcept>
 
 #include "altermagnet.hpp"
 #include "antiferromagnet.hpp"
@@ -121,6 +122,10 @@ Field StrayField::eval() const {
   if (assuredZero()) {
     return Field(system(), ncomp(), 0.0);
   }
+  if (magnet_->system()->isSplit())
+    throw std::runtime_error(
+        "The stray field (demag) is not supported in a distributed world yet: set "
+        "enable_demag = False");
   return executor_->exec();
 }
 

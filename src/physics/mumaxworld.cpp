@@ -30,8 +30,11 @@ MumaxWorld::MumaxWorld(real3 cellsize)
       RelaxTorqueThreshold(-1.0),
       window_(std::make_unique<Window>(*this)) {}
 
-MumaxWorld::MumaxWorld(real3 cellsize, Grid mastergrid, int3 pbcRepetitions)
-    : World(cellsize, mastergrid, pbcRepetitions),
+MumaxWorld::MumaxWorld(real3 cellsize,
+                       Grid mastergrid,
+                       int3 pbcRepetitions,
+                       bool distributed)
+    : World(cellsize, mastergrid, pbcRepetitions, distributed),
       biasMagneticField({0, 0, 0}),
       RelaxTorqueThreshold(-1.0),
       window_(std::make_unique<Window>(*this)) {}
@@ -274,7 +277,15 @@ Grid MumaxWorld::boundingGrid() const {
   return Grid(maximum - minimum, minimum);  // size, origin
 }
 
+void MumaxWorld::checkPbcChangeAllowed() const {
+  if (distributed() && !magnets_.empty())
+    throw std::runtime_error(
+        "In a distributed world, the periodic boundaries must be given when the world "
+        "is made, and the domain wall cannot be centered (not supported yet)");
+}
+
 void MumaxWorld::setPBC(const int3 pbcRepetitions) {
+  checkPbcChangeAllowed();
   checkPbcRepetitions(pbcRepetitions);
   pbcRepetitions_ = pbcRepetitions;
 
@@ -299,6 +310,7 @@ void MumaxWorld::setPBC(const int3 pbcRepetitions) {
 }
 
 void MumaxWorld::setPBC(const Grid mastergrid, const int3 pbcRepetitions) {
+  checkPbcChangeAllowed();
   checkPbcRepetitions(pbcRepetitions);
   checkPbcCompatibility(mastergrid, pbcRepetitions);
   pbcRepetitions_ = pbcRepetitions;
@@ -310,6 +322,7 @@ void MumaxWorld::setPBC(const Grid mastergrid, const int3 pbcRepetitions) {
 }
 
 void MumaxWorld::setPbcRepetitions(int3 pbcRepetitions) {
+  checkPbcChangeAllowed();
   checkPbcRepetitions(pbcRepetitions);
   checkPbcCompatibility(mastergrid(), pbcRepetitions);
   pbcRepetitions_ = pbcRepetitions;
@@ -317,6 +330,7 @@ void MumaxWorld::setPbcRepetitions(int3 pbcRepetitions) {
 }
 
 void MumaxWorld::setMastergrid(Grid mastergrid) {
+  checkPbcChangeAllowed();
   checkPbcCompatibility(mastergrid, pbcRepetitions());
   mastergrid_ = mastergrid;
   checkAllMagnetsInMastergrid();
@@ -324,6 +338,7 @@ void MumaxWorld::setMastergrid(Grid mastergrid) {
 }
 
 void MumaxWorld::unsetPBC() {
+  checkPbcChangeAllowed();
   mastergrid_ = Grid(int3{0, 0, 0});
   pbcRepetitions_ = int3{0, 0, 0};
   recalculateStrayFields();
@@ -333,6 +348,7 @@ void MumaxWorld::unsetPBC() {
 // Moving simulation window
 
 void MumaxWorld::centerDomainWall(int comp, int axis) {
+  checkPbcChangeAllowed();
   if (magnets_.size() > 1)
     throw std::runtime_error(
         "Moving the simulation window is only possible when only one "

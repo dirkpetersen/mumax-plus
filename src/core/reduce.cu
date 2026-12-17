@@ -8,6 +8,7 @@
 #include "cudalaunch.hpp"
 #include "cudastream.hpp"
 #include "datatypes.hpp"
+#include "dist.hpp"
 #include "field.hpp"
 #include "gpubuffer.hpp"
 #include "gpumemorypool.hpp"
@@ -52,7 +53,7 @@ struct MaxAbsValue {
   CuField f;
   __device__ real operator()(int i) const {
     real result = 0;
-    if (f.cellInGeometry(i))
+    if (f.cellInGeometry(i) && f.system.owned(i))
       for (int c = 0; c < f.ncomp; c++)
         result = fmax(result, abs(f.valueAt(i, c)));
     return result;
@@ -62,7 +63,7 @@ struct MaxAbsValue {
 struct VecNorm {
   CuField f;
   __device__ real operator()(int i) const {
-    return f.cellInGeometry(i) ? norm(f.vectorAt(i)) : real(0);
+    return f.cellInGeometry(i) && f.system.owned(i) ? norm(f.vectorAt(i)) : real(0);
   }
 };
 
@@ -70,7 +71,7 @@ struct ComponentValue {
   CuField f;
   int comp;
   __device__ real operator()(int i) const {
-    return f.cellInGeometry(i) ? f.valueAt(i, comp) : real(0);
+    return f.cellInGeometry(i) && f.system.owned(i) ? f.valueAt(i, comp) : real(0);
   }
 };
 
@@ -78,7 +79,7 @@ struct DotProduct {
   CuField f, g;
   __device__ real operator()(int i) const {
     real result = 0;
-    if (f.cellInGeometry(i))
+    if (f.cellInGeometry(i) && f.system.owned(i))
       for (int c = 0; c < f.ncomp; c++)
         result += f.valueAt(i, c) * g.valueAt(i, c);
     return result;
@@ -87,17 +88,24 @@ struct DotProduct {
 
 }  // namespace
 
+// Over all ranks if the system is split. Every rank must call these together.
+static real overRanks(const Field& f, real value, bool max) {
+  if (!f.system()->isSplit())
+    return value;
+  return max ? distMax(value) : distSum(value);
+}
+
 real maxAbsValue(const Field& f) {
-  return reduceCells(f.grid().ncells(), MaxAbsValue{f.cu()}, real(0),
-                     Max());
+  return overRanks(f, reduceCells(f.grid().ncells(), MaxAbsValue{f.cu()}, real(0), Max()),
+                   true);
 }
 
 real maxVecNorm(const Field& f) {
   if (f.ncomp() != 3) {
     throw std::runtime_error("the input field of maxVecNorm should have 3 components");
   }
-  return reduceCells(f.grid().ncells(), VecNorm{f.cu()}, real(0),
-                     Max());
+  return overRanks(f, reduceCells(f.grid().ncells(), VecNorm{f.cu()}, real(0), Max()),
+                   true);
 }
 
 real fieldComponentAverage(const Field& f, int comp) {
@@ -107,8 +115,10 @@ real fieldComponentAverage(const Field& f, int comp) {
                              std::to_string(f.ncomp()) + " components");
   }
   int cellsingeo = f.system()->cellsInGeo();
-  return reduceCells(f.grid().ncells(), ComponentValue{f.cu(), comp}, real(0),
-                     Sum()) /
+  return overRanks(f,
+                   reduceCells(f.grid().ncells(), ComponentValue{f.cu(), comp}, real(0),
+                               Sum()),
+                   false) /
          cellsingeo;
 }
 
@@ -125,8 +135,8 @@ real dotSum(const Field& f, const Field& g) {
         "Can not take the dot sum of the two fields because they are not "
         "defined on the same system.");
 
-  return reduceCells(f.grid().ncells(), DotProduct{f.cu(), g.cu()}, real(0),
-                     Sum());
+  return overRanks(
+      f, reduceCells(f.grid().ncells(), DotProduct{f.cu(), g.cu()}, real(0), Sum()), false);
 }
 
 __global__ void k_idxInRegions(bool* result,
@@ -222,6 +232,10 @@ bool isUniformFieldComponent(const Field& f, int comp) {
 }
 
 bool isUniformField(const Field& f) {
+  // A split field may be uniform on one rank only; a uniform Parameter on that
+  // rank would then skip collective calls that the other ranks make.
+  if (f.system()->isSplit())
+    return false;
   for (int c = 0; c < f.ncomp(); c++) {
     if (!isUniformFieldComponent(f, c))
       return false;

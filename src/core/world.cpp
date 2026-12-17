@@ -3,10 +3,11 @@
 #include <stdexcept>
 
 #include "datatypes.hpp"
+#include "dist.hpp"
 #include "grid.hpp"
 #include "timesolver.hpp"
 
-World::World(real3 cellsize, Grid mastergrid, int3 pbcRepetitions)
+World::World(real3 cellsize, Grid mastergrid, int3 pbcRepetitions, bool distributed)
     : cellsize_(cellsize),
       mastergrid_(mastergrid),
       pbcRepetitions_(pbcRepetitions),
@@ -16,6 +17,10 @@ World::World(real3 cellsize, Grid mastergrid, int3 pbcRepetitions)
   }
   checkPbcRepetitions(pbcRepetitions);
   checkPbcCompatibility(mastergrid, pbcRepetitions);
+  if (distributed) {
+    distInit();
+    distributed_ = distSize() > 1;
+  }
 }
 
 World::World(real3 cellsize) : World(cellsize, Grid(int3{0, 0, 0}), int3{0, 0, 0}) {}
@@ -36,6 +41,18 @@ real World::cellVolume() const {
 
 Grid World::mastergrid() const {
   return mastergrid_;
+}
+
+bool World::distributed() const {
+  return distributed_;
+}
+
+Grid World::stencilGrid() const {
+  if (!distributed_)
+    return mastergrid_;
+  int3 size = mastergrid_.size();
+  size.y = 0;
+  return Grid(size, mastergrid_.origin());
 }
 
 const int3 World::pbcRepetitions() const {

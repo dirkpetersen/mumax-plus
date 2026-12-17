@@ -1,3 +1,5 @@
+#include <stdexcept>
+
 #include "conductivitytensor.hpp"
 #include "cudalaunch.hpp"
 #include "ferromagnet.hpp"
@@ -121,6 +123,8 @@ class Row {
 PoissonSystem::PoissonSystem(const Ferromagnet* magnet) : magnet_(magnet), solver_() {}
 
 void PoissonSystem::init() {
+  if (magnet_->system()->isSplit())
+    throw std::runtime_error("The Poisson solver (conductivity) is not supported in a distributed world yet");
   solver_.setSystem(construct());
 }
 

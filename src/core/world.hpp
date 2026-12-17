@@ -28,8 +28,14 @@ class World {
    * repetitions.
    * @throws std::invalid_argument Thrown when 0 in mastergrid size does not
    * correspond to a 0 in pbcRepetitions.
+   *
+   * @param distributed Split the magnets of this world over the MPI ranks
+   * (along y). Has no effect with one rank.
    */
-  explicit World(real3 cellsize, Grid mastergrid, int3 pbcRepetitions);
+  explicit World(real3 cellsize,
+                 Grid mastergrid,
+                 int3 pbcRepetitions,
+                 bool distributed = false);
   /** Create a world with a given cell size and no periodic boundary conditions.
    */
   explicit World(real3 cellsize);
@@ -48,6 +54,13 @@ class World {
 
   /** Return the master grid of the world. */
   Grid mastergrid() const;
+
+  /** True if the magnets are split over more than one MPI rank. */
+  bool distributed() const;
+
+  /** The mastergrid for stencil kernels: in a distributed world the halo rows
+   *  already hold the periodic images in y, so y is not wrapped there. */
+  Grid stencilGrid() const;
 
   /** Returns true if the grid is completely inside the mastergrid. */
   bool inMastergrid(Grid) const;
@@ -74,5 +87,6 @@ class World {
   real3 cellsize_;
   Grid mastergrid_;
   int3 pbcRepetitions_;
+  bool distributed_ = false;
   std::unique_ptr<TimeSolver> timesolver_;
 };

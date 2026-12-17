@@ -230,7 +230,7 @@ Field evalEffectiveSublattice(const Ferromagnet* magnet) {
     auto m = sub->magnetization()->field().cu();
     auto msat = sub->msat.cu();
     cudaLaunch(netSub.grid().ncells(), k_effectiveSublattice, netSub.cu(), m, msat, Ann,
-               inter, scale, magnet->world()->mastergrid());
+               inter, scale, magnet->world()->stencilGrid());
   }
   return netSub;
 }
@@ -265,7 +265,7 @@ Field evalExchangeField(const Ferromagnet* magnet) {
   auto mag = magnet->magnetization()->field().cu();
   auto msat = magnet->msat.cu();
   auto aex = magnet->aex.cu();
-  auto grid = magnet->world()->mastergrid();
+  auto grid = magnet->world()->stencilGrid();
   auto dmiTensor = magnet->dmiTensor.cu();
   auto interEx = magnet->interExch.cu();
   auto scaleEx = magnet->scaleExch.cu();
@@ -361,7 +361,7 @@ real evalMaxAngle(const Ferromagnet* magnet) {
   Field maxAngleField(magnet->system(), 1);
   cudaLaunch(maxAngleField.grid().ncells(), k_maxangle, maxAngleField.cu(),
              magnet->magnetization()->field().cu(), magnet->aex.cu(), magnet->msat.cu(),
-             magnet->world()->mastergrid());
+             magnet->world()->stencilGrid());
   return maxAbsValue(maxAngleField);
 }
 

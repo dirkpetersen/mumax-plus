@@ -47,8 +47,8 @@ void wrap_world(py::module& m) {
 
       .def(py::init<real3>(), py::arg("cellsize"),
            "construct a World with a given cellsize")
-      .def(py::init<real3, Grid, int3>(), py::arg("cellsize"), py::arg("mastergrid"),
-           py::arg("pbc_repetitions"),
+      .def(py::init<real3, Grid, int3, bool>(), py::arg("cellsize"), py::arg("mastergrid"),
+           py::arg("pbc_repetitions"), py::arg("distributed") = false,
            "construct a World with a given cellsize, mastergrid and "
            "pbcRepetitions which define a periodic simulation box")
       .def_property_readonly("cellsize", &MumaxWorld::cellsize,

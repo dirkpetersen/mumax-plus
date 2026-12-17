@@ -101,7 +101,7 @@ Field evalStrainTensor(const Magnet* magnet) {
   int ncells = strain.grid().ncells();
   CuField u = magnet->elasticDisplacement()->field().cu();
   real3 w = 1 / magnet->cellsize();
-  Grid mastergrid = magnet->world()->mastergrid();
+  Grid mastergrid = magnet->world()->stencilGrid();
 
   cudaLaunch(ncells, k_strainTensor, strain.cu(), u, w, mastergrid);
   return strain;
@@ -124,7 +124,7 @@ Field evalStrainRate(const Magnet* magnet) {
   int ncells = strainRate.grid().ncells();
   CuField v = magnet->elasticVelocity()->field().cu();
   real3 w = 1 / magnet->cellsize();
-  Grid mastergrid = magnet->world()->mastergrid();
+  Grid mastergrid = magnet->world()->stencilGrid();
 
   // The math for strain rate is exactly the same as for strain tensor,
   // but applied to velocity instead of displacement.

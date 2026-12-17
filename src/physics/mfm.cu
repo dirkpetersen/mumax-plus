@@ -1,4 +1,5 @@
 #include <map>
+#include <stdexcept>
 
 #include "constants.hpp"
 #include "cudalaunch.hpp"
@@ -147,6 +148,9 @@ MFM::MFM(const MumaxWorld* world, const Grid grid, std::string name)
 }
 
 Field MFM::eval() const {
+  for (const auto& m : magnets_)
+    if (m.second->system()->isSplit())
+      throw std::runtime_error("MFM is not supported in a distributed world yet");
   GpuBuffer<bool> crashed(1);  // Parameter to check if the tip hit the sample
   bool init = false;
   checkCudaError(cudaMemcpyAsync(crashed.get(), &init, sizeof(bool),

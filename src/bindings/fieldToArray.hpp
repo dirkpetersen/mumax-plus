@@ -4,16 +4,28 @@
 #include <pybind11/pybind11.h>
 
 #include <type_traits>
+#include <vector>
 
+#include "dist.hpp"
 #include "field.hpp"
+#include "system.hpp"
 
 namespace py = pybind11;
 
 template <typename T = real>
 py::array_t<T> fieldToArray(const Field& f) {
-  size_t n = static_cast<size_t>(f.grid().ncells()) * f.ncomp();
+  const System& s = *f.system();
+  Grid grid = s.globalGrid();  // a split field gives the whole array on every rank
+  size_t n = static_cast<size_t>(grid.ncells()) * f.ncomp();
   real* fieldData = new real[n];
-  f.getData(fieldData);
+  if (s.isSplit()) {
+    std::vector<real> local = f.getData();
+    int owned = f.grid().size().y - s.haloLo() - s.haloHi();
+    gatherRows(local.data(), fieldData, sizeof(real), f.ncomp(), grid.size(),
+               s.ownedStart(), s.haloLo(), owned, f.grid().size().y);
+  } else {
+    f.getData(fieldData);
+  }
 
   // Cast FieldData to type T if not real
   T* data;
@@ -37,8 +49,7 @@ py::array_t<T> fieldToArray(const Field& f) {
   });
 
   // py::ssize_t: the byte stride of a component overflows int above 2^31 bytes
-  py::ssize_t shape[4] = {f.ncomp(), f.grid().size().z, f.grid().size().y,
-                          f.grid().size().x};
+  py::ssize_t shape[4] = {f.ncomp(), grid.size().z, grid.size().y, grid.size().x};
 
   py::ssize_t strides[4];
   strides[0] = sizeof(T) * shape[3] * shape[2] * shape[1];

@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "dist.hpp"
 #include "field.hpp"
 #include "fieldops.hpp"
 #include "system.hpp"
@@ -51,6 +52,7 @@ void Variable::set(const Field& src) const {
         "on another system.");
   }
   *field_ = src;
+  exchangeHalo(*field_);
 }
 
 void Variable::set(real value) const {

@@ -57,6 +57,9 @@ void wrap_magnet(py::module& m) {
 
   m.def("_demag_kernel",
         [](const Magnet* m, int order, double eps, double switchingradius) {
+          if (m->system()->isSplit())
+            throw std::runtime_error(
+                "The demag kernel is not supported in a distributed world yet");
           StrayFieldKernel demagKernel(m->grid(), m->grid(), m->world(), order, eps,
                                        switchingradius);
           return fieldToArray(demagKernel.field());

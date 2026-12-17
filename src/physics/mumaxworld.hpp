@@ -5,6 +5,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "datatypes.hpp"
 #include "gpubuffer.hpp"
@@ -30,7 +31,10 @@ class MumaxWorld : public World {
  public:
   /** Construct a mumax world. */
   explicit MumaxWorld(real3 cellsize);
-  explicit MumaxWorld(real3 cellsize, Grid mastergrid, int3 pbcRepetitions);
+  explicit MumaxWorld(real3 cellsize,
+                      Grid mastergrid,
+                      int3 pbcRepetitions,
+                      bool distributed = false);
 
   /** Destroy the world and all systems it contains. */
   ~MumaxWorld();
@@ -124,6 +128,10 @@ class MumaxWorld : public World {
       name = prefix + "_" + std::to_string(idxUnnamed++);
     // Check if magnet can be added to this world.
     checkAddibility(grid, geometry, name);
+    if (distributed() && (!magnets_.empty() || !std::is_same<T, Ferromagnet>::value))
+      throw std::runtime_error(
+          "A distributed world holds one ferromagnet only (other magnets are not "
+          "supported yet)");
 
     // Create the magnet and add it to this world
     auto mag = std::make_unique<T>(this, grid, name, geometry, regions);
@@ -165,6 +173,7 @@ class MumaxWorld : public World {
    * @throws std:out_of_range Thrown not all magnets fit inside the given grid.
    */
   void checkAllMagnetsInMastergrid() const;
+  void checkPbcChangeAllowed() const;
 
   /** Recalculate the kernels of all strayfields of all magnets in the world. */
   void recalculateStrayFields();

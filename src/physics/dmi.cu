@@ -432,7 +432,7 @@ Field evalDmiField(const Ferromagnet* magnet) {
   }
 
   int ncells = hField.grid().ncells();
-  auto grid = magnet->world()->mastergrid();
+  auto grid = magnet->world()->stencilGrid();
   auto mag = magnet->magnetization()->field().cu();
   auto msat = magnet->msat.cu();
   auto aex = magnet->aex.cu();

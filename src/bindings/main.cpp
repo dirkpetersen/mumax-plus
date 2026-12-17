@@ -1,7 +1,16 @@
+#include "dist.hpp"
 #include "wrappers.hpp"
 
 PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
   m.attr("FP_PRECISION") = FP_PRECISION;
+#ifdef MUMAX_MPI
+  m.attr("MPI") = true;
+#else
+  m.attr("MPI") = false;
+#endif
+  m.def("mpi_rank", &distRank, "rank of this process in a distributed run (0 if not)");
+  m.def("mpi_size", &distSize, "number of processes in a distributed run (1 if not)");
+  m.def("mpi_abort", &distAbort, py::arg("code"), "stop all processes of the run");
   wrap_fieldquantity(m);
   wrap_altermagnetfieldquantity(m);
   wrap_antiferromagnetfieldquantity(m);

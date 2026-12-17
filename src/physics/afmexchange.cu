@@ -246,7 +246,7 @@ Field evalInHomogeneousAfmExchangeField(const Ferromagnet* magnet) {
     auto mag2 = sub->magnetization()->field().cu();
     auto msat2 = sub->msat.cu();
     cudaLaunch(hField.grid().ncells(), k_afmExchangeFieldNN, hField.cu(), mag, mag2,
-               aex, afmex_nn, inter, scale, msat, msat2, magnet->world()->mastergrid(),
+               aex, afmex_nn, inter, scale, msat, msat2, magnet->world()->stencilGrid(),
                dmiTensor, BC);
   }
   return hField;

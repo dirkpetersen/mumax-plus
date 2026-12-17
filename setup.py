@@ -75,6 +75,10 @@ class CMakeBuild(build_ext):
         )
         if not precisions:
             raise RuntimeError(f"Unknown MUMAXPLUS_FP_PRECISION='{precision}'")
+        mpi = os.environ.get("MUMAXPLUS_MPI", "0")
+        if mpi not in ("0", "1"):
+            raise RuntimeError(f"MUMAXPLUS_MPI should be 0 or 1, not '{mpi}'")
+        cmake_args += ["-DMUMAX_MPI=" + ("ON" if mpi == "1" else "OFF")]
         for precision in precisions:
             build_temp = Path(self.build_temp) / precision.lower()
             build_temp.mkdir(parents=True, exist_ok=True)
