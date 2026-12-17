@@ -100,71 +100,84 @@ Known limits:
 (`World(distributed=True)`, one ferromagnet with exchange, demag, uniaxial
 anisotropy and the RK45 solver, single precision). Each rank reports the bytes
 of the GPU memory pool after each stage and the peak of the pool
-(`_cpp.gpu_memory_pool()`):
+(`_cpp.gpu_memory_pool()`). Add `elastic` for magnetoelastic coupling and
+elastodynamics, `geo` for a geometry and a regions array:
 
 ```bash
-mpirun --oversubscribe -np 2 python memory.py 1024 1024 4   # nx ny nz
+mpirun --oversubscribe -np 2 python memory.py 1024 1024 4 [elastic] [geo]
 ```
 
 Measured on the A16 for 256x256x4 to 1024x1024x4 and 512x512x1 to 2048x2048x1
 on 2 and 4 ranks. The bytes per cell of a rank (global cells / ranks) were the
-same to 2 % for all sizes and rank counts:
+same to 2 % for all sizes and rank counts. The parts below are from the
+buffer sizes in the code; the totals are measured.
 
-| Part (bytes per cell of a rank)                     | 3D (nz > 1) | 2D (nz = 1) |
-|-----------------------------------------------------|------------:|------------:|
-| magnetization and setup scratch                     | 48          | 48          |
-| demag: transformed kernel (6 or 4 components)       | 192         | 64          |
-| demag: m and h spectra, staging, FFT buffers, h     | 141         | 61          |
-| effective field scratch                             | 12          | 12          |
-| RK45 stages                                         | 104         | 104         |
-| total after the first steps                         | 497         | 289         |
-| peak: the demag kernel build at the first demag     | 577         | 289         |
+| Part (bytes per cell of a rank)                         | 3D (nz > 1) | 2D (nz = 1) |
+|---------------------------------------------------------|------------:|------------:|
+| magnetization (m)                                       | 12          | 12          |
+| demag: transformed kernel (6 or 4 components)           | 192         | 64          |
+| demag: m and h spectra (`mf`)                           | 96          | 48          |
+| demag: `packed`, `r`, `c1` and the h field              | 76          | 44          |
+| effective field scratch                                 | 12          | 12          |
+| RK45 stages                                             | 104         | 104         |
+| measured total after the first steps                    | 497         | 289         |
+| measured peak (default use: demag kernel build)          | 565         | 289         |
+| measured total with magnetoelastics and elastodynamics  | 743         | 533         |
 
-- The peak of a 3D run is the kernel build: the 6 real kernel components of
-  the rows of the rank (192 bytes per cell) and their scratch exist at the
-  same time as the transformed kernel. The build memory goes back to the GPU
-  after the build. The build happens before the RK45 stages are allocated.
-- A thin film (kernel grid with z size 1) now keeps 4 kernel components, as
-  the one-GPU executor does: 289 bytes per cell, before this 321.
-- cuFFT asks for no work area for these power-of-2 sizes (cuFFT 13.2, also
-  at the target sizes below). Grid sizes with large prime factors can need a
-  work area of up to the size of the transformed data.
+- The peak of a 3D run without elastics is the kernel build. Its scratch (the
+  6 real kernel components of the rows of the rank, 192 bytes per cell, and
+  96 bytes of FFT buffers) exists at the same time as the transformed kernel.
+  The build frees all unused pool blocks first and gives its scratch back to
+  the GPU at the end. With the default adaptive time step, the build runs in
+  the magnet constructor, before the RK45 stages exist.
+- With elastodynamics the peak is the steady state: displacement, velocity,
+  their RK45 stages and the elastic scratch add about 245 bytes per cell.
+- A thin film (kernel grid with z size 1) keeps 4 kernel components, as the
+  one-GPU executor does: 289 bytes per cell, before this 321.
+- cuFFT work area (`cufftMakePlanMany64` without allocation, printed by
+  `memory.py`): 0 bytes for all DistFFT plans of the measured sizes and of the
+  two targets on 2 to 16 ranks (cuFFT 13.2, power-of-2 sizes). Sizes with
+  large prime factors can need a work area of up to the size of the
+  transformed data.
 - Add about 0.5 GiB per process for the CUDA context and libraries.
 - Double precision doubles all numbers.
-- One rank is the one-GPU path. It needs 656 (3D) and 368 (2D) bytes per cell.
+- One rank is the one-GPU path, which allocates its FFT buffers with
+  `cudaMalloc`, outside the pool. From device memory minus the context: 656
+  (3D) and 368 (2D) bytes per cell.
 
 ### Memory per GPU at the target sizes (single precision, peak + 0.5 GiB)
 
-| GPUs | 4096x4096x16 (268 M cells) | 4096x4096x1 (16.8 M cells) |
-|-----:|---------------------------:|---------------------------:|
-| 1    | 165 GiB, also above the int limit of the kernel launches | 6.2 GiB |
-| 2    | 72.6 GiB                   | 2.8 GiB                    |
-| 4    | 36.6 GiB                   | 1.6 GiB                    |
-| 8    | 18.5 GiB                   | 1.1 GiB                    |
-| 16   | 9.5 GiB                    | 0.8 GiB                    |
+| GPUs | 4096x4096x16 (268 M cells) | with elastics | 4096x4096x1 (16.8 M cells) | with elastics |
+|-----:|---------------------------:|--------------:|---------------------------:|--------------:|
+| 1    | 165 GiB, above the int limit of the kernel launches | | 6.2 GiB | about 10 GiB (not measured) |
+| 2    | 71.1 GiB                   | 93.4 GiB      | 2.8 GiB                    | 4.7 GiB       |
+| 4    | 35.8 GiB                   | 46.9 GiB      | 1.6 GiB                    | 2.6 GiB       |
+| 8    | 18.2 GiB                   | 23.7 GiB      | 1.1 GiB                    | 1.5 GiB       |
+| 16   | 9.3 GiB                    | 12.1 GiB      | 0.8 GiB                    | 1.0 GiB       |
 
-Smallest GPU count (usable memory: A100 80 GB about 79 GiB, A100 40 GB about
-39.5 GiB, V100 32 GB about 31.7 GiB; a DGX-2 has 16 V100 32 GB):
+Smallest GPU count for 4096x4096x16 (usable memory: A100 80 GB about 79 GiB,
+A100 40 GB about 39.5 GiB, V100 32 GB about 31.7 GiB; a DGX-2 has 16 V100 32 GB):
 
-| GPU                 | 4096x4096x16 single | 4096x4096x16 double | 4096x4096x1 |
-|---------------------|--------------------:|--------------------:|------------:|
-| A100 80 GB          | 2 (8 % free)        | 4                   | 1           |
-| A100 40 GB          | 4 (7 % free)        | 8                   | 1           |
-| V100 32 GB / DGX-2  | 8                   | 16                  | 1           |
+| GPU                 | single | single, elastics | double | double, elastics |
+|---------------------|-------:|-----------------:|-------:|-----------------:|
+| A100 80 GB          | 2      | 4                | 4      | 8                |
+| A100 40 GB          | 4      | 8                | 8      | 16               |
+| V100 32 GB / DGX-2  | 8      | 8                | 16     | 16               |
 
-The production case 4096x4096x1 fits on one GPU of any of these. To split it
-gives speed, not memory. The proposal case adds magnetoelastic coupling and
-elastodynamics (not yet supported in a split world): displacement and
-velocity add 6 components to the RK45 state, about 250 bytes per cell more
-(an estimate, not measured). Then 4096x4096x16 needs about 52 GiB per GPU on
-4 GPUs and 26 GiB on 8 GPUs (single precision).
+The production case 4096x4096x1 fits on one GPU of any of these, also with
+elastics. To split it gives speed, not memory.
+
+A geometry or regions array adds global GPU buffers (see below): with the
+default adaptive time step, 12.5 bytes per global cell stay during the kernel
+build, 3.1 GiB per rank at 4096x4096x16, whatever the number of ranks. Then
+4 A100 40 GB (35.8 + 3.1 GiB) are very tight.
 
 ### Host memory per rank
 
 - Staging of the all-to-all (`hostSend`, `hostRecv` in `strayfielddist.cu`):
   64 bytes per cell of the rank for 3D (32 for 2D), twice that during the
-  kernel build. 4096x4096x16 on 8 ranks: 2.1 GB, 4.3 GB during the build. It
-  goes away with CUDA-aware MPI.
+  kernel build. 4096x4096x16 on 8 ranks: 2.1 GB, 4.3 GB during the build.
+  Only the host path has these buffers: with CUDA-aware MPI there are none.
 - Global arrays: every rank holds the whole grid when Python gives an array.
   For 4096x4096x16: a magnetization array from numpy is 6.4 GB in float64
   (3.2 GB in float32) plus a 3.2 GB sliced copy; each readback of a vector
@@ -172,10 +185,13 @@ velocity add 6 components to the RK45 state, about 250 bytes per cell more
   0.27 GB (bool) plus two copies; a regions array 2.1 GB (int64 from numpy)
   plus 1.1 GB (uint32) plus a 1.1 GB copy. Multiply by the ranks of a node.
   Use uniform values or functions of position where possible.
-- The global geometry and regions also go to the GPU of every rank once
-  (5 bytes per global cell, 1.3 GB at 4096x4096x16) before the System keeps
-  its own rows. The memory pool keeps these blocks until the kernel build
-  gives them back. This is before the peak, so it does not add to it.
+- The global geometry and regions also go to the GPU of every rank (5 bytes
+  per global cell per copy) before the System keeps its own rows. They are
+  passed by value, so the pool holds about 32 bytes per global cell after the
+  magnet is made (measured: 130 MiB at 1024x1024x4). The kernel build now
+  frees the unused blocks first. Copies that the callers of the magnet
+  constructor still hold (12.5 bytes per global cell, measured 50 MiB at
+  1024x1024x4 on 2 ranks) stay during a build in the constructor.
 
 ## Run on a multi-GPU node (DGX-2, SuperPOD)
 

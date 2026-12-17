@@ -419,6 +419,8 @@ Field StrayFieldDistExecutor::exec() const {
   DistTimer timer(distTimers().demag);
   long nPad = static_cast<long>(fft.nyl) * d.pz * d.px;
   if (!d.kernelDone) {  // in a scope: its buffers go back to the pool at the end
+    // free unused blocks (such as the global geometry of the System) first
+    memoryPool.releaseUnused();
     // this rank's rows of the kernel, computed on a sub-grid (the kernel only
     // depends on the absolute coordinates), then transformed
     DistFFT fk(rowCounts(d.py, fft.P), std::vector<int>(fft.P, 0), d.py, d.pz, d.px);
