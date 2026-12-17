@@ -51,8 +51,6 @@
     <script src="_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
     <script src="_static/design-tabs.js?v=f930bc37"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'about_fork';</script>
-    <script async="async" src="https://www.googletagmanager.com/gtag/js?id=G-YEPT1QRBRH"></script>
-    <script src="_static/google-analytics.js?v=27e7bdd4"></script>
     <script src="_static/js/svg-pan-zoom.min.js"></script>
     <script src="_static/js/setup-pan-zoom.js"></script>
     <link rel="icon" href="_static/nimble-plus.png"/>
@@ -102,7 +100,7 @@
   <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
 </div>
 <aside class="bd-header-announcement" aria-label="Announcement">
-  <div class="bd-header-announcement__content">This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the <a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University, Belgium</a>. The original project is at <a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. Please cite the original paper: L. Moreels et al., <a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.</div>
+  <div class="bd-header-announcement__content"><strong>Test fork: this site tests new infrastructure (multi-GPU, release wheels, documentation). It is not the official mumax⁺ and not for production use.</strong> This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the <a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University, Belgium</a>. The original project is at <a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. Please cite the original paper: L. Moreels et al., <a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.</div>
 </aside>
 
   
@@ -173,8 +171,8 @@
           
           
           
-          <a href="https://github.com/mumax/plus" title="GitHub repository" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fab fa-github fa-lg" aria-hidden="true"></i>
-            <span class="sr-only">GitHub repository</span></a>
+          <a href="https://github.com/mumax/plus" title="Original GitHub repository (mumax/plus)" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fab fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">Original GitHub repository (mumax/plus)</span></a>
         </li>
         <li class="nav-item">
           
@@ -387,6 +385,13 @@
                   
   <section id="about-this-fork">
 <h1>About this fork<a class="headerlink" href="#about-this-fork" title="Link to this heading">#</a></h1>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>This fork is a test bed for new infrastructure: multi-GPU runs with MPI,
+release wheels and the documentation pipeline. It is not the official
+mumax⁺, it has no support, and it is not for production use. For real
+work, use the original mumax⁺.</p>
+</div>
 <p>This site documents <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus">dirkpetersen/mumax-plus</a>, a fork of <a class="reference external" href="https://github.com/mumax/plus">mumax⁺</a>. mumax⁺ is made by the <a class="reference external" href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent
 University, Belgium</a>.
 Almost all of the code and of this documentation comes from the original
@@ -405,7 +410,7 @@ version 3 (the <code class="docutils literal notranslate"><span class="pre">LICE
 <h3>Multi-GPU runs with MPI (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)<a class="headerlink" href="#multi-gpu-runs-with-mpi-branch-multi-gpu" title="Link to this heading">#</a></h3>
 <p>This work is for the project “Scaling Open Source Micromagnetic Solver, MuMax
 Plus, for Multi-GPU Operation” of Albrecht Jander (Oregon State University),
-funded by the Huang Complex Supercomputing Seed Fund (2025-26). The goal is
+proposed to the Huang Complex Supercomputing Seed Fund (2025-26). The goal is
 to run mumax⁺ on many GPUs, for larger and faster simulations.</p>
 <p>The code is on the branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code> and is not in <code class="docutils literal notranslate"><span class="pre">master</span></code> yet. It adds:</p>
 <ul class="simple">
@@ -416,8 +421,11 @@ each process</p></li>
 <li><p>elastodynamics and magnetoelastic coupling in distributed runs</p></li>
 <li><p>collective OVF output: all processes write into one OVF file at the same time
 (MPI-IO)</p></li>
-<li><p>a CUDA-aware MPI option is in work; today the halo rows go through host
-memory</p></li>
+<li><p>a CUDA-aware MPI path for the halo rows and the FFT (opt-in with
+<code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_CUDA_AWARE=1</span></code>; tested equal to the host path, not yet tested on
+a node with several GPUs)</p></li>
+<li><p>the choice of one GPU for each process on a node, and a benchmark script
+(<code class="docutils literal notranslate"><span class="pre">test/mpi/bench_distributed.py</span></code>)</p></li>
 </ul>
 <p>How to build and run it, and what is supported and refused, is in
 <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/docs/distributed.rst">docs/distributed.rst on the multi-gpu branch</a>.</p>
@@ -426,18 +434,13 @@ memory</p></li>
 <h3>Fixes on master<a class="headerlink" href="#fixes-on-master" title="Link to this heading">#</a></h3>
 <p>At this time, the <code class="docutils literal notranslate"><span class="pre">master</span></code> branch of the fork is the same as the <code class="docutils literal notranslate"><span class="pre">master</span></code>
 branch of mumax⁺ (commit <code class="docutils literal notranslate"><span class="pre">20d8980</span></code>, “Rebuild website”), with only this
-documentation added. Fixes of the fork are on other branches until they are
+documentation and one README line added. Fixes of the fork are on other branches until they are
 merged.</p>
 </section>
 <section id="release-wheels-planned-not-yet-published">
 <h3>Release wheels (planned, not yet published)<a class="headerlink" href="#release-wheels-planned-not-yet-published" title="Link to this heading">#</a></h3>
-<p>The fork plans to publish its own wheels. When they are published, this
-command will install them:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>mumaxplus<span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
-</pre></div>
-</div>
-<p>This index does not exist yet. Until then, use the <a class="reference internal" href="install.html"><span class="doc">installation
-instructions</span></a> of mumax⁺.</p>
+<p>The fork plans to publish its own wheels. This page will give the install
+command when they exist. Until then, use the <a class="reference internal" href="install.html"><span class="doc">installation instructions</span></a> of mumax⁺.</p>
 </section>
 </section>
 <section id="where-to-report-problems">
@@ -447,9 +450,7 @@ instructions</span></a> of mumax⁺.</p>
 report it to the original project, at
 <a class="reference external" href="https://github.com/mumax/plus/issues">github.com/mumax/plus/issues</a>, or ask
 in the <a class="reference external" href="https://github.com/mumax/plus/discussions">mumax⁺ GitHub Discussions</a>.</p></li>
-<li><p>A problem that only occurs in the fork, for example in multi-GPU runs:
-report it at
-<a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/issues">github.com/dirkpetersen/mumax-plus/issues</a>.</p></li>
+<li><p>The fork has no issue tracker, because it is a test fork with no support.</p></li>
 </ul>
 </section>
 </section>
@@ -523,7 +524,7 @@ report it at
   <div class="footer-item">
     
 <p class="component-author">
-By the DyNaMat group, Ghent University, Belgium.
+By the DyNaMat group, Ghent University, Belgium. Fork pages by dirkpetersen.
 </p>
 
   </div>

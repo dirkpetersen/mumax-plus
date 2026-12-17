@@ -2,7 +2,7 @@
 
 # mumax⁺
 
-> This is a fork of [mumax⁺](https://github.com/mumax/plus) by the DyNaMat group, Ghent University. Fork documentation: https://dirkpetersen.github.io/mumax-plus/
+> **Test fork.** This fork only tests new infrastructure (multi-GPU runs with MPI, release wheels, documentation). It is not the official mumax⁺ and not for production use. The original is [mumax⁺](https://github.com/mumax/plus) by the DyNaMat group, Ghent University. Fork documentation: https://dirkpetersen.github.io/mumax-plus/
 
 A versatile and extensible GPU-accelerated micromagnetic simulator written in C++ and CUDA with a Python interface. This project is in development alongside [mumax³](https://github.com/mumax/3).
 If you have any questions, feel free to use the [mumax⁺ GitHub Discussions](https://github.com/mumax/plus/discussions).

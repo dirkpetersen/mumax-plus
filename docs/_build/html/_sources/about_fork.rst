@@ -1,6 +1,13 @@
 About this fork
 ===============
 
+.. warning::
+
+   This fork is a test bed for new infrastructure: multi-GPU runs with MPI,
+   release wheels and the documentation pipeline. It is not the official
+   mumax⁺, it has no support, and it is not for production use. For real
+   work, use the original mumax⁺.
+
 This site documents `dirkpetersen/mumax-plus
 <https://github.com/dirkpetersen/mumax-plus>`_, a fork of `mumax⁺
 <https://github.com/mumax/plus>`_. mumax⁺ is made by the `DyNaMat group, Ghent
@@ -26,7 +33,7 @@ Multi-GPU runs with MPI (branch ``multi-gpu``)
 
 This work is for the project "Scaling Open Source Micromagnetic Solver, MuMax
 Plus, for Multi-GPU Operation" of Albrecht Jander (Oregon State University),
-funded by the Huang Complex Supercomputing Seed Fund (2025-26). The goal is
+proposed to the Huang Complex Supercomputing Seed Fund (2025-26). The goal is
 to run mumax⁺ on many GPUs, for larger and faster simulations.
 
 The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
@@ -38,8 +45,11 @@ The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
 - elastodynamics and magnetoelastic coupling in distributed runs
 - collective OVF output: all processes write into one OVF file at the same time
   (MPI-IO)
-- a CUDA-aware MPI option is in work; today the halo rows go through host
-  memory
+- a CUDA-aware MPI path for the halo rows and the FFT (opt-in with
+  ``MUMAXPLUS_CUDA_AWARE=1``; tested equal to the host path, not yet tested on
+  a node with several GPUs)
+- the choice of one GPU for each process on a node, and a benchmark script
+  (``test/mpi/bench_distributed.py``)
 
 How to build and run it, and what is supported and refused, is in
 `docs/distributed.rst on the multi-gpu branch
@@ -50,21 +60,15 @@ Fixes on master
 
 At this time, the ``master`` branch of the fork is the same as the ``master``
 branch of mumax⁺ (commit ``20d8980``, "Rebuild website"), with only this
-documentation added. Fixes of the fork are on other branches until they are
+documentation and one README line added. Fixes of the fork are on other branches until they are
 merged.
 
 Release wheels (planned, not yet published)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The fork plans to publish its own wheels. When they are published, this
-command will install them:
-
-.. code-block:: bash
-
-   pip install mumaxplus --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
-
-This index does not exist yet. Until then, use the :doc:`installation
-instructions <install>` of mumax⁺.
+The fork plans to publish its own wheels. This page will give the install
+command when they exist. Until then, use the :doc:`installation instructions
+<install>` of mumax⁺.
 
 Where to report problems
 ------------------------
@@ -73,6 +77,4 @@ Where to report problems
   report it to the original project, at
   `github.com/mumax/plus/issues <https://github.com/mumax/plus/issues>`_, or ask
   in the `mumax⁺ GitHub Discussions <https://github.com/mumax/plus/discussions>`_.
-- A problem that only occurs in the fork, for example in multi-GPU runs:
-  report it at
-  `github.com/dirkpetersen/mumax-plus/issues <https://github.com/dirkpetersen/mumax-plus/issues>`_.
+- The fork has no issue tracker, because it is a test fork with no support.

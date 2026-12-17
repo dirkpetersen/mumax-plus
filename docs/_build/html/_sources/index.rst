@@ -3,6 +3,15 @@
 mumax\ :sup:`+`
 =========================
 
+.. warning::
+
+   **This is a test fork.** It exists only to test new infrastructure for
+   mumax⁺: multi-GPU runs with MPI, release wheels and this documentation
+   pipeline. It is not the official mumax⁺, it is not supported, and it is not
+   for production use. Its branches can change or go away at any time. For
+   real work, use the original mumax⁺ at
+   `github.com/mumax/plus <https://github.com/mumax/plus>`_.
+
 .. important::
 
    **This is a fork of mumax⁺.** The original mumax⁺ is made by the
@@ -28,7 +37,7 @@ How to cite
 -----------
 
 BibTeX for the paper above (made from the ``CITATION.cff`` file of the
-original project):
+original project and the journal record):
 
 .. code-block:: bibtex
 
