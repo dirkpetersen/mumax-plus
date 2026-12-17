@@ -14,7 +14,9 @@ Every rank prints one ``BENCH {json}`` line with its times per step in seconds:
 ``step`` (total), ``halo`` (halo exchange), ``demag`` (FFT, kernel product and
 all-to-all), ``alltoall`` (the all-to-all part of demag) and ``rest`` (step -
 halo - demag). The times come from timers in C++ that wait for the GPU, so
-they make the run a little slower.
+they make the run a little slower. The driver prints the maximum over the ranks
+of each column, goes on after a failed run (for example out of memory), and
+exits with an error at the end if a run failed.
 """
 
 import argparse
@@ -47,7 +49,7 @@ def run(grid, steps):
     _cpp.dist_timers(reset=True)
     start = time.perf_counter()
     solver.steps(steps)
-    # every step ends with a global reduction, so the ranks are in step here
+    magnet.magnetization.average()  # waits for the GPU and for all ranks
     total = (time.perf_counter() - start) / steps
     t = {k: v / steps for k, v in _cpp.dist_timers().items()}
     t["step"] = total
@@ -62,9 +64,10 @@ def drive(args):
     keys = ["step", "halo", "demag", "alltoall", "rest"]
     print(
         f"{args.scaling} scaling, {args.steps} steps; times in ms per step, "
-        "slowest rank"
+        "maximum over ranks, per column"
     )
     print(f"{'np':>3} {'grid':>18} " + " ".join(f"{k:>9}" for k in keys))
+    failed = []
     for n in args.np:
         grid = (nx, ny * n if args.scaling == "weak" else ny, nz)
         cmd = shlex.split(args.mpirun) + ["-np", str(n), sys.executable, __file__]
@@ -77,7 +80,9 @@ def drive(args):
         ]
         if out.returncode != 0 or len(rows) != n:
             print(out.stdout[-2000:], out.stderr[-2000:], file=sys.stderr)
-            sys.exit(f"run with np {n} failed")
+            print(f"{n:>3} {'x'.join(map(str, grid)):>18}   FAILED", flush=True)
+            failed.append(n)
+            continue
         slowest = {k: 1e3 * max(r[k] for r in rows) for k in keys}
         print(
             f"{n:>3} {'x'.join(map(str, grid)):>18} "
@@ -87,6 +92,8 @@ def drive(args):
         if args.verbose:
             for r in sorted(rows, key=lambda r: r["rank"]):
                 print("    " + json.dumps(r))
+    if failed:
+        sys.exit(f"runs with np {failed} failed")
 
 
 def main():

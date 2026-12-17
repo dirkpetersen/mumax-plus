@@ -9,3 +9,7 @@ cudaStream_t getCudaStream() {
     cudaStreamCreate(&stream0);
   return stream0;
 }
+
+bool cudaStreamCreated() {
+  return stream0 != nullptr;
+}

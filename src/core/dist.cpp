@@ -11,6 +11,7 @@
 #include "cudaerror.hpp"
 #include "field.hpp"
 #include "gpubuffer.hpp"
+#include "gpumemorypool.hpp"
 #include "system.hpp"
 
 #ifdef MUMAX_MPI
@@ -146,9 +147,19 @@ static void selectDevice() {
   int localRank;
   check(MPI_Comm_rank(node, &localRank));
   check(MPI_Comm_free(&node));
-  int count;
+  int count, current;
   checkCudaError(cudaGetDeviceCount(&count));
-  checkCudaError(cudaSetDevice(localRank % count));
+  if (count < 1)
+    throw std::runtime_error("no GPU found for MPI rank " + std::to_string(distRank()));
+  checkCudaError(cudaGetDevice(&current));
+  int device = localRank % count;
+  if (device != current && (cudaStreamCreated() || !memoryPool.empty()))
+    throw std::runtime_error(
+        "create the distributed World before any other World: this MPI rank must "
+        "use GPU " +
+        std::to_string(device) + ", but mumax+ already works on GPU " +
+        std::to_string(current));
+  checkCudaError(cudaSetDevice(device));
 }
 
 void distInit() {
@@ -163,8 +174,6 @@ void distInit() {
         MPI_Finalize();
     });
   }
-  // shortcut: assumes no GPU memory of mumax+ exists before the first distributed
-  // World; check for a current context if users mix worlds in one script.
   static bool deviceSelected = false;
   if (!deviceSelected && distSize() > 1)
     selectDevice();
@@ -172,9 +181,18 @@ void distInit() {
 }
 
 bool distCudaAware() {
+  int started;
+  MPI_Initialized(&started);
+  if (!started)
+    return false;  // the query needs MPI: do not keep this answer
   static const bool aware = [] {
-    if (const char* env = std::getenv("MUMAXPLUS_CUDA_AWARE"))
-      return std::string(env) == "1";
+    if (const char* env = std::getenv("MUMAXPLUS_CUDA_AWARE")) {
+      std::string value(env);
+      if (value != "0" && value != "1")
+        throw std::runtime_error("MUMAXPLUS_CUDA_AWARE should be 0 or 1, not '" +
+                                 value + "'");
+      return value == "1";
+    }
 #if defined(MPIX_CUDA_AWARE_SUPPORT) && MPIX_CUDA_AWARE_SUPPORT
     return MPIX_Query_cuda_support() == 1;
 #else

@@ -26,11 +26,20 @@ needs_mpirun = pytest.mark.skipif(
 CASE_SCRIPT = os.path.join(os.path.dirname(__file__), "mpi", "dist_case.py")
 
 
+def launcher_env():
+    # only the launcher environment: pytest may run under another MPI job; keep
+    # the MCA settings (such as OMPI_MCA_pml=ucx)
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k.startswith("OMPI_MCA_") or not k.startswith(("OMPI_", "PMI"))
+    }
+
+
 def run_split(case, nproc, tmp_path, extra_env={}):
     out = tmp_path / "-".join([case, str(nproc), *extra_env.values()])
     out = out.with_suffix(".npz")
-    # only the launcher environment: pytest may run under another MPI job
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMI"))}
+    env = launcher_env()
     env.update(extra_env)
     cmd = ["mpirun", "--oversubscribe", "-np", str(nproc), sys.executable, CASE_SCRIPT]
     result = subprocess.run(
@@ -107,9 +116,12 @@ def test_refusals(tmp_path):
 
 
 @needs_mpirun
-@pytest.mark.parametrize("case", ["evolve_pbc", "demag"])
+@pytest.mark.parametrize("case", ["evolve_pbc", "demag", "elastic_evolve", "ovf"])
 def test_cuda_aware_equals_host(case, tmp_path):
-    # MPI sends GPU buffers directly or copies through the host: the same values
+    # MPI sends GPU buffers directly or copies through the host: the same values.
+    # Open MPI without the cuda accelerator component (conda-forge) reports no
+    # CUDA support; force the GPU path through UCX with
+    # OMPI_MCA_pml=ucx MUMAXPLUS_CUDA_AWARE=1 pytest test/test_distributed.py -k cuda
     if not run_split("cuda_aware", 2, tmp_path)["aware"]:
         pytest.skip("the MPI library is not CUDA-aware")
     host = run_split(case, 3, tmp_path, {"MUMAXPLUS_CUDA_AWARE": "0"})
@@ -119,9 +131,20 @@ def test_cuda_aware_equals_host(case, tmp_path):
 
 
 @needs_mpirun
+def test_cuda_aware_bad_value(tmp_path):
+    env = launcher_env()
+    env["MUMAXPLUS_CUDA_AWARE"] = "yes"
+    cmd = ["mpirun", "--oversubscribe", "-np", "2", sys.executable, CASE_SCRIPT]
+    cmd += ["evolve", str(tmp_path / "bad.npz")]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+    assert result.returncode != 0
+    assert "MUMAXPLUS_CUDA_AWARE should be 0 or 1" in result.stderr + result.stdout
+
+
+@needs_mpirun
 def test_bench_distributed():
     script = os.path.join(os.path.dirname(__file__), "mpi", "bench_distributed.py")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMI"))}
+    env = launcher_env()
     cmd = [sys.executable, script, "--np", "1,2", "--grid", "32,16,2", "--steps", "2"]
     cmd += ["--mpirun", "mpirun --oversubscribe", "--verbose"]
     result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
