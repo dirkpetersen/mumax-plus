@@ -3,6 +3,21 @@
 mumax\ :sup:`+`
 =========================
 
+.. rubric:: Quick install (Linux, NVIDIA GPU)
+
+.. code-block:: bash
+
+   python3 -m venv mumaxplus && source mumaxplus/bin/activate
+   pip install "mumaxplus==1.2.2+dp1" --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+   python -c "import mumaxplus; print(mumaxplus.__version__)"
+
+You need Linux on x86_64, Python 3.11 to 3.15, an NVIDIA GPU of the Pascal
+generation (sm_60) or newer, and NVIDIA driver 525.60.13 or newer. pip also
+installs the CUDA libraries, so you do not need a CUDA toolkit. Keep the
+version pin: without it, pip can take a newer mumax⁺ release from PyPI in
+place of this fork. For the original mumax⁺, see its
+`installation instructions <https://mumax.github.io/plus/install.html>`_.
+
 .. warning::
 
    **This is a test fork.** It exists only to test new infrastructure for

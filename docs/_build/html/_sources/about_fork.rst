@@ -63,12 +63,12 @@ branch of mumax⁺ (commit ``20d8980``, "Rebuild website"), with only this
 documentation and one README line added. Fixes of the fork are on other branches until they are
 merged.
 
-Release wheels (planned, not yet published)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Release wheels (test releases)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The fork plans to publish its own wheels. This page will give the install
-command when they exist. Until then, use the :doc:`installation instructions
-<install>` of mumax⁺.
+The fork publishes test wheels for Linux (Python 3.11 to 3.15, built with
+CUDA 12.9) as GitHub releases, and a pip index on this site. The
+:doc:`start page <index>` gives the install commands.
 
 Where to report problems
 ------------------------
