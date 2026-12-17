@@ -57,9 +57,16 @@ class GpuMemoryPool {
    */
   void printInfo() const;
 
+  /** Bytes of GPU memory that this pool holds now (in use and in the pool). */
+  size_t allocated() const { return allocated_; }
+
+  /** Highest value of allocated() so far. */
+  size_t peak() const { return peak_; }
+
  private:
   std::map<size_t, std::vector<void*>> pool_;
   std::map<void*, size_t> inUse_;
+  size_t allocated_ = 0, peak_ = 0;
 };
 
 /**

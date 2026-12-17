@@ -151,7 +151,8 @@ __global__ void k_kernelRows(real* out,
 }
 
 // h = K m for the 3 components, K symmetric in the order xx, yy, zz, xy, xz, yz.
-__global__ void k_applyKernel(complex* hm, const complex* k, long n) {
+// With nk = 4 (a 2D kernel) xz and yz are zero and not stored.
+__global__ void k_applyKernel(complex* hm, const complex* k, long n, int nk) {
   long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
   if (i >= n)
     return;
@@ -160,6 +161,8 @@ __global__ void k_applyKernel(complex* hm, const complex* k, long n) {
   for (int a = 0; a < 3; a++) {
     complex s = {0, 0};
     for (int b = 0; b < 3; b++) {
+      if (sym[a][b] >= nk)
+        continue;
       complex kk = k[sym[a][b] * n + i];
       s.x += kk.x * mm[b].x - kk.y * mm[b].y;
       s.y += kk.x * mm[b].y + kk.y * mm[b].x;
@@ -349,7 +352,8 @@ struct StrayFieldDistExecutor::Impl {
   int py, pz, px;
   Grid kernelGrid{int3{0, 0, 0}};
   std::unique_ptr<DistFFT> fft;
-  GpuBuffer<complex> kfft;  // 6 kernel components, [py][pz][nxs] each
+  int nk;                   // kernel components: 4 for a 2D kernel, else 6
+  GpuBuffer<complex> kfft;  // nk kernel components, [py][pz][nxs] each
   bool kernelDone = false;
 };
 
@@ -373,6 +377,8 @@ StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
   impl_->px = p.x;
   impl_->py = p.y;
   impl_->pz = p.z;
+  // as StrayFieldFFTExecutor::is2D: the xz and yz components are zero
+  impl_->nk = p.z == 1 && impl_->kernelGrid.origin().z == 0 ? 4 : 6;
   // magnet rows: the same split as the System
   std::vector<int> rows = rowCounts(impl_->size.y, distSize());
   impl_->fft.reset(new DistFFT(rows, rows, p.y, p.z, p.x));
@@ -395,14 +401,14 @@ Field StrayFieldDistExecutor::exec() const {
     long nK = static_cast<long>(fk.nyl) * d.pz * d.px;
     GpuBuffer<real> r(static_cast<size_t>(std::max(1L, nK)));
     GpuBuffer<complex> packed(static_cast<size_t>(std::max(fk.stage1, fk.slab)));
-    d.kfft = GpuBuffer<complex>(static_cast<size_t>(6 * fk.slab));
+    d.kfft = GpuBuffer<complex>(static_cast<size_t>(d.nk * fk.slab));
     std::unique_ptr<StrayFieldKernel> part;
     if (fk.nyl > 0)
       part.reset(new StrayFieldKernel(
           Grid(int3{d.px, fk.nyl, d.pz},
                d.kernelGrid.origin() + int3{0, fk.rowStart[fk.rank], 0}),
           magnet_->world(), order_, eps_, switchingradius_));
-    for (int c = 0; c < 6; c++) {
+    for (int c = 0; c < d.nk; c++) {
       if (fk.nyl > 0)
         cudaLaunch(static_cast<int>(nK), k_kernelRows, r.get(),
                    static_cast<const real*>(part->field().device_ptr(c)), nK, fk.nyl,
@@ -431,7 +437,7 @@ Field StrayFieldDistExecutor::exec() const {
   }
   if (fft.slab > 0)
     cudaLaunch(static_cast<int>(fft.slab), k_applyKernel, mf.get(),
-               static_cast<const complex*>(d.kfft.get()), fft.slab);
+               static_cast<const complex*>(d.kfft.get()), fft.slab, d.nk);
 
   // the prefactor of StrayFieldFFTExecutor, with the 1/N of the inverse FFT
   real scale = -MU0 / (static_cast<real>(d.px) * d.py * d.pz);

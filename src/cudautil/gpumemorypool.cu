@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -22,6 +23,8 @@ void* GpuMemoryPool::allocate(size_t size) {
   void* ptr;
   if (pool_[size].size() == 0) {
     checkCudaError(cudaMalloc(reinterpret_cast<void**>(&ptr), size));
+    allocated_ += size;
+    peak_ = std::max(peak_, allocated_);
   } else {
     ptr = pool_[size].back();
     pool_[size].pop_back();
@@ -31,6 +34,7 @@ void* GpuMemoryPool::allocate(size_t size) {
 }
 
 void GpuMemoryPool::free(void** ptr) {
+  allocated_ -= inUse_[*ptr];
   inUse_.erase(*ptr);
   checkCudaError(cudaFree(*ptr));
   *ptr = nullptr;
@@ -51,8 +55,10 @@ void GpuMemoryPool::releaseUnused() {
   auto unused = std::move(pool_);
   pool_.clear();
   for (auto& poolEntry : unused)
-    for (auto& ptr : poolEntry.second)
+    for (auto& ptr : poolEntry.second) {
+      allocated_ -= poolEntry.first;
       checkCudaError(cudaFree(ptr));
+    }
 }
 
 void GpuMemoryPool::printInfo() const {

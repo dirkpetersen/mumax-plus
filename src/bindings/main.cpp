@@ -1,4 +1,5 @@
 #include "dist.hpp"
+#include "gpumemorypool.hpp"
 #include "wrappers.hpp"
 
 PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
@@ -11,6 +12,10 @@ PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
   m.def("mpi_rank", &distRank, "rank of this process in a distributed run (0 if not)");
   m.def("mpi_size", &distSize, "number of processes in a distributed run (1 if not)");
   m.def("mpi_abort", &distAbort, py::arg("code"), "stop all processes of the run");
+  m.def(
+      "gpu_memory_pool",
+      [] { return std::make_pair(memoryPool.allocated(), memoryPool.peak()); },
+      "bytes of GPU memory that the memory pool holds now, and the peak");
   wrap_fieldquantity(m);
   wrap_altermagnetfieldquantity(m);
   wrap_antiferromagnetfieldquantity(m);

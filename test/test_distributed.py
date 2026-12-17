@@ -86,3 +86,14 @@ def test_distributed_on_one_process():
     split, single = dist_case.run("evolve", True), dist_case.run("evolve", False)
     for key, wanted in single.items():
         assert np.array_equal(split[key], wanted), key
+
+
+def test_gpu_memory_pool():
+    from mumaxplus import Ferromagnet, Grid, World
+
+    world = World((1e-9, 1e-9, 1e-9))
+    magnet = Ferromagnet(world, Grid((32, 16, 2)))
+    magnet.demag_field.eval()
+    allocated, peak = _cpp.gpu_memory_pool()
+    assert allocated >= 3 * 32 * 16 * 2 * 4  # at least m in single precision
+    assert peak >= allocated
