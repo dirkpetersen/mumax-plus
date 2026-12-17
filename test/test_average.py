@@ -10,8 +10,8 @@ class TestAverage:
         m = magnet.magnetization.get()
         wanted = np.average(m, axis=(1, 2, 3))
         result = magnet.magnetization.average()
-        for i in range(3):
-            assert np.abs((wanted[i] - result[i]) / result[i]) < 1e-5
+        # m is random, so its average is near 0: a relative error is not stable
+        assert np.allclose(result, wanted, rtol=0, atol=1e-6)
 
     def test_average_zeeman_energy_geometry(self):
         gridsize = (4, 5, 6)
