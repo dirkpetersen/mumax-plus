@@ -92,6 +92,7 @@ def simple_bench(grid, nsteps=100):
 
     start = time.time()
     world.timesolver.steps(nsteps)
+    magnet.magnetization.average()  # wait until the GPU has done the steps
     stop = time.time()
 
     return stop - start

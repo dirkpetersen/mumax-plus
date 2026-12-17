@@ -200,6 +200,8 @@ bool StrayFieldFFTExecutor::is2D() const {
 }
 
 StrayFieldFFTExecutor::~StrayFieldFFTExecutor() {
+  // Queued kernels can still use these buffers.
+  checkCudaError(cudaStreamSynchronize(getCudaStream()));
   for (auto p : mfft)
     cudaFree(p);
   for (auto p : kfft)

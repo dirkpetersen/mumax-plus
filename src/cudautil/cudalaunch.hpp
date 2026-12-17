@@ -13,7 +13,6 @@ void cudaLaunch(int N, void (*kernelfunction)(Arguments...), Arguments... args) 
   cudaStream_t s0 = getCudaStream();
   kernelfunction<<<gridDims, blockDims, 0, s0>>>(args...);
   checkCudaError(cudaPeekAtLastError());
-  checkCudaError(cudaDeviceSynchronize());
 }
 
 template <typename... Arguments>
@@ -24,5 +23,4 @@ void cudaLaunchReductionKernel(void (*kernelfunction)(Arguments...),
   cudaStream_t s0 = getCudaStream();
   kernelfunction<<<gridDims, blockDims, 0, s0>>>(args...);
   checkCudaError(cudaPeekAtLastError());
-  checkCudaError(cudaDeviceSynchronize());
 }

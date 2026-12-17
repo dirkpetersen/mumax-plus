@@ -85,8 +85,8 @@ template <class T>
 inline GpuBuffer<T>::GpuBuffer(int N, T* data) {
   allocate(N);
   if (size_ > 0) {
-    checkCudaError(cudaMemcpyAsync(ptr_, data, size_ * sizeof(T),
-                                   cudaMemcpyHostToDevice, getCudaStream()));
+    // Not async: a pinned host buffer could change before an async copy runs.
+    checkCudaError(cudaMemcpy(ptr_, data, size_ * sizeof(T), cudaMemcpyHostToDevice));
   }
 }
 

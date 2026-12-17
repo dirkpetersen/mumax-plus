@@ -118,9 +118,9 @@ std::vector<real> Field::getData() const {
 void Field::setData(const real* buffer) {
   for (int c = 0; c < ncomp_; c++) {
     auto bufferComponent = buffer + c * grid().ncells();
-    checkCudaError(cudaMemcpyAsync(buffers_[c].get(), bufferComponent,
-                                   grid().ncells() * sizeof(real),
-                                   cudaMemcpyHostToDevice, getCudaStream()));
+    // Not async: a pinned host buffer could change before an async copy runs.
+    checkCudaError(cudaMemcpy(buffers_[c].get(), bufferComponent,
+                              grid().ncells() * sizeof(real), cudaMemcpyHostToDevice));
   }
   setZeroOutsideGeometry();
 }

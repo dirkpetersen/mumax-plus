@@ -1,5 +1,7 @@
 #include <memory>
 
+#include "cudaerror.hpp"
+#include "cudastream.hpp"
 #include "field.hpp"
 #include "fieldquantity.hpp"
 #include "quantityevaluator.hpp"
@@ -15,7 +17,11 @@ void wrap_fieldquantity(py::module& m) {
       .def("eval", [](const FieldQuantity* q) { return fieldToArray(q->eval()); })
       // exec does the same as eval but without returning the result (useful for
       // benchmarking)
-      .def("exec", [](const FieldQuantity* q) { q->eval(); })
+      .def("exec",
+           [](const FieldQuantity* q) {
+             q->eval();
+             checkCudaError(cudaStreamSynchronize(getCudaStream()));
+           })
       .def("average", &FieldQuantity::average)
       .def("get_rgb", &FieldQuantity::getRGB);
 }
