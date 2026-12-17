@@ -6,6 +6,7 @@
 // Without MUMAX_MPI (the default build) there is one rank and no MPI call.
 
 #include <cstddef>
+#include <string>
 
 #include "datatypes.hpp"
 #include "grid.hpp"
@@ -77,7 +78,8 @@ void sliceRows(const void* global,
                int nyLocal);
 
 /** Inverse of sliceRows for the owned rows [haloLo, haloLo + nOwned) of every
- *  rank: every rank gets the whole global array (zero where no rank owns). */
+ *  rank: every rank gets the whole global array (zero where no rank owns). With
+ *  toAll false only rank 0 gets it, and global is not used on the other ranks. */
 void gatherRows(const void* local,
                 void* global,
                 size_t elemSize,
@@ -86,4 +88,14 @@ void gatherRows(const void* local,
                 int y0Owned,
                 int haloLo,
                 int nOwned,
-                int nyLocal);
+                int nyLocal,
+                bool toAll = true);
+
+/** Write a field of a split system to one OVF 2.0 "Binary 4" file with MPI-IO:
+ *  the header (it ends with the 4-byte control number), the values as float32 in
+ *  (z, y, x, component) order, then the footer. Every rank writes its own rows.
+ *  Collective: every rank calls it with the same arguments. */
+void writeOvfRows(const Field& f,
+                  const std::string& path,
+                  const std::string& header,
+                  const std::string& footer);

@@ -91,6 +91,6 @@ class Variable(FieldQuantity):
         X, Y, Z = self.meshgrid
         self._impl.set(_np.vectorize(func, otypes=[float] * self.shape[0])(X, Y, Z))
 
-    def get(self):
-        """Get the variable value."""
-        return self._impl.get()
+    def get(self, rank0_only=False):
+        """Get the variable value. For ``rank0_only``, see :func:`eval`."""
+        return self._impl.get(rank0_only=rank0_only)

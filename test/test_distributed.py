@@ -42,22 +42,45 @@ def run_split(case, nproc, tmp_path, extra_env={}):
 
 # values that must be bitwise equal; the rest are sums in a different order
 EXACT = {"m", "grid", "h", "geometry", "regions", "time", "timestep"}
-EXACT |= {"msat", "dmi", "exchange"}
+EXACT |= {"msat", "dmi", "exchange", "ovf_m", "ovf_msat", "h_mel", "u", "v"}
+EXACT |= {"force0", "stress0", "poynting0"}
 
 
 @needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3])
 @pytest.mark.parametrize(
-    "case", ["roundtrip", "exchange", "evolve", "evolve_pbc", "dmi_callable"]
+    "case",
+    [
+        "roundtrip",
+        "exchange",
+        "evolve",
+        "evolve_pbc",
+        "dmi_callable",
+        "magnetoelastic_rigid",
+        "elastic_evolve",
+        "elastic_evolve_pbc",
+        "ovf",
+    ],
 )
-def test_split_equals_single(case, nproc, tmp_path):
+def test_split_equals_single(case, nproc, tmp_path, monkeypatch):
     split = run_split(case, nproc, tmp_path)
+    monkeypatch.setattr(dist_case, "WORKDIR", str(tmp_path))
     single = dist_case.run(case, False)
     for key, wanted in single.items():
         if key in EXACT:
             assert np.array_equal(split[key], wanted), key
         else:
             assert np.allclose(split[key], wanted, rtol=1e-5, atol=0), key
+
+
+@needs_mpirun
+@pytest.mark.parametrize("nproc", [2, 3])
+def test_minimize_split_equals_single(nproc, tmp_path):
+    # not bitwise: the minimizer step uses sums over all cells, in another order
+    split = run_split("minimize", nproc, tmp_path)
+    single = dist_case.run("minimize", False)
+    assert np.allclose(split["m"], single["m"], rtol=0, atol=1e-6)
+    assert np.allclose(split["energy"], single["energy"], rtol=1e-5, atol=0)
 
 
 @needs_mpirun
@@ -81,7 +104,6 @@ def test_refusals(tmp_path):
     assert "only the demag field" in str(messages["stray_field_on_grid"])
     assert "one ferromagnet only" in str(messages["two_magnets"])
     assert "periodic boundaries must be given" in str(messages["set_pbc"])
-    assert "Elastodynamics is not supported" in str(messages["elastodynamics"])
 
 
 @needs_mpirun

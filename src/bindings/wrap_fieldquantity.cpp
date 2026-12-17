@@ -2,6 +2,7 @@
 
 #include "cudaerror.hpp"
 #include "cudastream.hpp"
+#include "dist.hpp"
 #include "field.hpp"
 #include "fieldquantity.hpp"
 #include "quantityevaluator.hpp"
@@ -19,7 +20,19 @@ void wrap_fieldquantity(py::module& m) {
                                return s && s->isSplit() ? s->globalGrid() : q->grid();
                              })
       .def_property_readonly("system", &FieldQuantity::system)
-      .def("eval", [](const FieldQuantity* q) { return fieldToArray(q->eval()); })
+      .def(
+          "eval",
+          [](const FieldQuantity* q, bool rank0Only) -> py::object {
+            auto s = q->system();
+            auto array = fieldToArray(q->eval(), rank0Only);
+            if (rank0Only && s && s->isSplit() && distRank() != 0)
+              return py::none();
+            return array;
+          },
+          py::arg("rank0_only") = false)
+      .def("write_ovf_rows",
+           [](const FieldQuantity* q, const std::string& path, py::bytes header,
+              py::bytes footer) { writeOvfRows(q->eval(), path, header, footer); })
       // exec does the same as eval but without returning the result (useful for
       // benchmarking)
       .def("exec",

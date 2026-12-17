@@ -67,8 +67,8 @@ class World:
             script and sees the whole magnet. Every process must make the same
             calls, also the reads of quantities (they are collective); guard only
             file writes, with ``mumaxplus.mpi_rank() == 0``. Needs a build with
-            ``MUMAXPLUS_MPI=1``. Supported for now: one ferromagnet with its demag,
-            without elastodynamics, conductivity, MFM or a moving window; periodic
+            ``MUMAXPLUS_MPI=1``. Supported for now: one ferromagnet with its demag
+            and elastodynamics, without conductivity, MFM or a moving window; periodic
             boundaries must be given here and not changed later.
 
 

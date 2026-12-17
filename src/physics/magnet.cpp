@@ -213,9 +213,6 @@ const Variable* Magnet::elasticVelocity() const {
 }
 
 void Magnet::setEnableElastodynamics(bool value) {
-  if (value && system()->isSplit())
-    throw std::runtime_error(
-        "Elastodynamics is not supported in a distributed world yet");
   // if this is a ferromagnetic sublattice, stop!
   auto thisFM = this->asFM();
   if (thisFM) {
