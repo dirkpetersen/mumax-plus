@@ -1,4 +1,5 @@
 #include "cudalaunch.hpp"
+#include "dist.hpp"
 #include "elastodynamics.hpp"
 #include "field.hpp"
 #include "internalbodyforce.hpp"
@@ -114,6 +115,9 @@ Field evalInternalBodyForce(const Magnet* magnet) {
 
   int ncells = fField.grid().ncells();
   Field stressTensor = evalStressTensor(magnet);
+  // The stress in halo rows comes from a one-sided strain stencil (u has no rows
+  // beyond the halo), so take the stress of the owned rows of the neighbours.
+  exchangeHalo(stressTensor);
   CuBoundaryTraction traction = magnet->boundaryTraction.cu();
   real3 w = 1. / magnet->cellsize();
   Grid mastergrid = magnet->world()->stencilGrid();

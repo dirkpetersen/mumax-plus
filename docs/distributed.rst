@@ -102,12 +102,13 @@ Supported and refused
 
 Supported: one ``Ferromagnet`` with exchange (also with regions and inter-region
 exchange), demag, uniaxial anisotropy, DMI, external fields (also time terms
-with a mask), and periodic boundaries. The results are equal
+with a mask), magnetoelastic coupling with rigid strain or with
+elastodynamics (also boundary tractions), and periodic boundaries. The results are equal
 to a run on one process, or equal up to rounding where sums are added in a
 different order (averages, energies, demag).
 
 Refused with an error: other magnet types, a second magnet, a stray field on
-another grid, elastodynamics (magnetoelastics), the Poisson solver
+another grid, the Poisson solver
 (conductivity), MFM, a moving window, ``center_domain_wall``, the demag kernel
 array, and a change of the periodic boundaries after a magnet exists. Give the
 periodic boundaries when you make the world.
