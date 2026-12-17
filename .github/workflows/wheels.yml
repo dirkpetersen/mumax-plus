@@ -3,8 +3,8 @@ name: Release wheels
 # Push a tag v<version> to build the Linux wheels, attach them to a GitHub
 # Release and update the pip index on GitHub Pages (see deploy-docs.yml).
 # The build settings are in [tool.cibuildwheel] in pyproject.toml.
-# Tag only a commit that is already in master: the pip index step runs the
-# script from master (see deploy-docs.yml).
+# The tag need not be in master: the pip index step takes its script from
+# the tagged commit and deploys the docs of master (see deploy-docs.yml).
 
 on:
   push:

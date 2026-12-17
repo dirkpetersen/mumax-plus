@@ -19,15 +19,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # The site is always the docs of master.
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           ref: master
 
+      # The index script comes from the commit that started this run (the tag
+      # when called from wheels.yml), so the tag need not be in master.
+      - name: Checkout the index script
+        uses: actions/checkout@v6
+        with:
+          path: run-commit
+          sparse-checkout: .github/scripts
+
       # GitHub Pages also serves the pip index at /simple/, made from the release assets.
-      # The script comes from master, so tag only commits that are in master.
       - name: Write the pip index
-        run: python3 .github/scripts/simple_index.py ${{ github.repository }} docs/_build/html/simple
+        run: python3 run-commit/.github/scripts/simple_index.py ${{ github.repository }} docs/_build/html/simple
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
