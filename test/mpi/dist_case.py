@@ -5,11 +5,15 @@ world split over the N processes, and rank 0 saves the results. ``run(case,
 False)`` gives the same case on one process, for the comparison.
 """
 
+import os
+import pathlib
 import sys
 
 import numpy as np
 
-from mumaxplus import Ferromagnet, Grid, StrayField, World, _cpp
+from mumaxplus import Ferromagnet, FieldQuantity, Grid, StrayField, World, _cpp
+
+WORKDIR = "."  # where cases write files
 
 
 def random_m(shape, seed=1):
@@ -119,6 +123,124 @@ def case_dmi_callable(distributed):
     }
 
 
+def case_ovf(distributed):
+    world = World((1e-9, 2e-9, 3e-9), distributed=distributed)
+    m = magnet(world, (16, 13, 3), name="film")  # the name is in the file
+    m.msat = np.random.default_rng(4).uniform(5e5, 9e5, (1, 3, 13, 16))
+    m.aex = 13e-12
+    m.magnetization = random_m((3, 13, 16))
+    world.timesolver.steps(3)  # a time in the header that is not 0
+    result = {}
+    for key, q in [("ovf_m", m.magnetization), ("ovf_msat", m.msat)]:
+        path = os.path.join(WORKDIR, f"{key}-{_cpp.mpi_size()}.ovf")
+        if _cpp.mpi_rank() == 0:
+            with open(path, "wb") as f:
+                f.write(b"x" * 10**6)  # a longer old file: no tail must remain
+        m.magnetization.average()  # an MPI_Allreduce: rank 0 has written the file
+        q.save_ovf(pathlib.Path(path))
+        with open(path, "rb") as f:
+            result[key] = np.frombuffer(f.read(), dtype=np.uint8)
+    # the default name, in the directory of the run
+    count = FieldQuantity._ovf_counts.get(m.magnetization.name, 0)
+    cwd = os.getcwd()
+    os.chdir(WORKDIR)
+    try:
+        m.magnetization.save_ovf()
+    finally:
+        os.chdir(cwd)
+    name = f"film_magnetization_{count:06d}.ovf"
+    with open(os.path.join(WORKDIR, name), "rb") as f:
+        assert f.read() == result["ovf_m"].tobytes()
+    h = m.exchange_field.eval(rank0_only=True)
+    m0 = m.magnetization.get(rank0_only=True)
+    if _cpp.mpi_rank() > 0:
+        assert h is None and m0 is None
+    else:
+        result["h"], result["m"] = h, m0
+    return result
+
+
+def case_minimize(distributed):
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed)
+    m = magnet(world, (24, 19, 2))
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.ku1 = 4e5
+    m.anisU = (0, 0.3, 1)
+    world.bias_magnetic_field = (0.01, 0.02, 0.1)
+    m.magnetization = lambda x, y, z: (np.cos(y * 1e8), np.sin(y * 1e8), 0.2)
+    m.minimize()
+    return {"m": m.magnetization(), "energy": np.array(m.total_energy())}
+
+
+def elastic_magnet(world, n, geometry=None):
+    m = magnet(world, n, geometry=geometry)
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.alpha = 0.1
+    m.B1 = -8.8e6
+    m.B2 = -4.4e6
+    return m
+
+
+def case_magnetoelastic_rigid(distributed):
+    n = (16, 15, 2)
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed)
+    m = elastic_magnet(world, n)
+    m.rigid_norm_strain = np.random.default_rng(4).uniform(-1e-3, 1e-3, (3, 2, 15, 16))
+    m.rigid_shear_strain = (2e-4, -1e-4, 3e-4)
+    m.magnetization = random_m((n[2], n[1], n[0]))
+    return {
+        "h_mel": m.magnetoelastic_field(),
+        "energy": np.array(m.magnetoelastic_energy()),
+    }
+
+
+def case_elastic_evolve(distributed, pbc=False):
+    nx, ny, nz = 20, 17, 2
+    kwargs, geometry = {}, None
+    if pbc:
+        kwargs = dict(mastergrid=Grid((0, ny, 0)), pbc_repetitions=(0, 1, 0))
+    else:
+        x, y = np.meshgrid(np.arange(nx), np.arange(ny))
+        disk = (x - nx / 2) ** 2 + (y - ny / 2) ** 2 < (ny / 2) ** 2
+        geometry = np.broadcast_to(disk, (nz, ny, nx))
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed, **kwargs)
+    m = elastic_magnet(world, (nx, ny, nz), geometry)
+    m.enable_elastodynamics = True
+    m.C11, m.C12, m.C44 = 283e9, 58e9, 166e9
+    if not pbc:  # a stiffness that is not uniform
+        m.C11 = np.random.default_rng(7).uniform(250e9, 300e9, (1, nz, ny, nx))
+    m.rho = np.random.default_rng(5).uniform(7e3, 9e3, (1, nz, ny, nx))
+    m.eta = 1e10
+    m.stiffness_damping = 1e-14
+    m.boundary_traction.pos_y_side = (1e8, 0, 0)
+    m.boundary_traction.neg_x_side = (0, 2e8, 0)
+    m.magnetization = random_m((nz, ny, nx))
+    rng = np.random.default_rng(6)
+    m.elastic_displacement = rng.uniform(-1e-11, 1e-11, (3, nz, ny, nx))
+    m.elastic_velocity = rng.uniform(-1, 1, (3, nz, ny, nx))
+    stencils = {
+        "force0": m.internal_body_force(),
+        "stress0": m.stress_tensor(),
+        "poynting0": m.poynting_vector(),
+    }
+    world.timesolver.adaptive_timestep = True
+    # enable_elastodynamics set the time step from the clock-seeded default m
+    world.timesolver.timestep = world.timesolver.sensible_timestep
+    world.timesolver.steps(30)
+    return stencils | {
+        "m": m.magnetization(),
+        "u": m.elastic_displacement(),
+        "v": m.elastic_velocity(),
+        "time": np.array(world.timesolver.time),
+        "timestep": np.array(world.timesolver.timestep),
+        "kinetic_energy": np.array(m.kinetic_energy()),
+        "elastic_energy": np.array(m.elastic_energy()),
+        "magnetoelastic_energy": np.array(m.magnetoelastic_energy()),
+    }
+
+
 def refusal(what):
     """Do one thing that a distributed world refuses; return the error message."""
     world = World((1e-9, 1e-9, 1e-9), distributed=True)
@@ -133,15 +255,13 @@ def refusal(what):
         elif what == "set_pbc":
             magnet(world, (8, 8, 1))
             world.set_pbc((1, 0, 0))
-        elif what == "elastodynamics":
-            magnet(world, (8, 8, 1)).enable_elastodynamics = True
     except Exception as e:
         return str(e)
     return ""
 
 
 def case_refusals(distributed):
-    whats = ["few_rows", "stray_field_on_grid", "two_magnets", "set_pbc", "elastodynamics"]
+    whats = ["few_rows", "stray_field_on_grid", "two_magnets", "set_pbc"]
     return {w: np.array(refusal(w) if distributed else "") for w in whats}
 
 
@@ -157,6 +277,11 @@ CASES = {
     "dmi_callable": case_dmi_callable,
     "evolve_demag": case_evolve_demag,
     "demag_narrow": lambda d: case_demag(d, size=(2, 12, 1)),
+    "ovf": case_ovf,
+    "minimize": case_minimize,
+    "magnetoelastic_rigid": case_magnetoelastic_rigid,
+    "elastic_evolve": case_elastic_evolve,
+    "elastic_evolve_pbc": lambda d: case_elastic_evolve(d, pbc=True),
 }
 
 
@@ -165,6 +290,7 @@ def run(case, distributed):
 
 
 if __name__ == "__main__":
+    WORKDIR = os.path.dirname(sys.argv[2])
     result = run(sys.argv[1], True)
     if _cpp.mpi_rank() == 0:
         np.savez(sys.argv[2], **result)
