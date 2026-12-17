@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+  workflow_call: # from wheels.yml, to add the new wheels to the pip index
 
 permissions:
   contents: write
@@ -15,6 +16,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: master
+
+      # GitHub Pages also serves the pip index at /simple/, made from the release assets.
+      - name: Write the pip index
+        run: python3 .github/scripts/simple_index.py ${{ github.repository }} docs/_build/html/simple
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Deploy docs/_build/html to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
+
+# Build for the GPU of this machine, unless a list is given (release wheels set CUDAARCHS).
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES native)
+endif()
+
 project(mumaxplus LANGUAGES CUDA CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -14,8 +20,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if (WIN32)
     set(CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS TRUE)
 endif()
-
-set(CMAKE_CUDA_ARCHITECTURES native)
 
 set(FP_PRECISION "SINGLE" CACHE STRING "Floating point precision (SINGLE or DOUBLE)")
 add_definitions(-DFP_PRECISION=${FP_PRECISION})

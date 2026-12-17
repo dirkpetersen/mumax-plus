@@ -10,7 +10,10 @@ dependencies = [
   "scipy",
   "matplotlib",
   "pyovf>=0.2.15",
-  "tqdm"
+  "tqdm",
+  # Release wheels do not bundle cuFFT and cuRAND (see [tool.cibuildwheel]).
+  "nvidia-cufft-cu12>=11.4; sys_platform == 'linux'",
+  "nvidia-curand-cu12>=10.3.10; sys_platform == 'linux'",
 ]
 requires-python = ">=3.11"
 authors = [
@@ -30,6 +33,12 @@ classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: GPU :: NVIDIA CUDA",
   "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Scientific/Engineering :: Physics"
 ]
 
@@ -67,6 +76,27 @@ force-exclude = '''
 minversion = '6.0'
 addopts = '-ra -q --verbose'
 testpaths = ['test']
+
+[tool.cibuildwheel]
+# Python versions that are not end of life and that actions/setup-python has.
+build = "cp311-* cp312-* cp313-* cp314-* cp315-*"
+skip = "*-musllinux_*"
+archs = ["x86_64"]
+manylinux-x86_64-image = "manylinux_2_28"
+build-verbosity = 1
+# CI has no GPU: only check that the module and the pip CUDA libraries load.
+test-command = "python -c \"import mumaxplus; print(mumaxplus.__version__)\""
+
+[tool.cibuildwheel.linux]
+before-all = [
+  "dnf config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo",
+  "dnf install -y cuda-nvcc-12-9 cuda-cudart-devel-12-9 libcufft-devel-12-9 libcurand-devel-12-9",
+]
+# SASS for each GPU generation from Pascal to Blackwell, and PTX for newer GPUs.
+# nvcc compiles the architectures in parallel.
+environment = { PATH = "/usr/local/cuda-12.9/bin:$PATH", CUDAARCHS = "60-real;70-real;75-real;80-real;86-real;89-real;90-real;100-real;120", CUDAFLAGS = "--threads 0 -Wno-deprecated-gpu-targets" }
+# Users get these libraries from the nvidia-*-cu12 pip packages.
+repair-wheel-command = "auditwheel repair --exclude libcufft.so.11 --exclude libcurand.so.10 -w {dest_dir} {wheel}"
 
 [tool.setuptools.dynamic]
 version = { attr = "mumaxplus.__version__" }

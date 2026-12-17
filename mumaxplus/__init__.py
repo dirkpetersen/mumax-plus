@@ -49,6 +49,21 @@ elif mfpenv := _os.environ.get("MUMAXPLUS_FP_PRECISION"):
 if not FP_PRECISION:
     FP_PRECISION = "SINGLE"
 
+# Release wheels for Linux do not bundle cuFFT and cuRAND. Load them from the
+# nvidia-*-cu12 pip packages if these are installed, else the system CUDA is used.
+try:
+    import ctypes as _ctypes
+    import glob as _glob
+
+    import nvidia as _nvidia
+
+    for _lib in ("cufft/lib/libcufft.so.*", "curand/lib/libcurand.so.*"):
+        for _path in _nvidia.__path__:
+            for _file in _glob.glob(_os.path.join(_path, _lib)):
+                _ctypes.CDLL(_file, mode=_ctypes.RTLD_GLOBAL)
+except ImportError:
+    pass
+
 # Load the appropriate C++ binary
 match _FP_allowed_vals.get(FP_PRECISION.upper()):
     case "SINGLE":
