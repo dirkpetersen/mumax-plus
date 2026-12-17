@@ -31,10 +31,8 @@ What the fork adds
 Multi-GPU runs with MPI (branch ``multi-gpu``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This work is for the project "Scaling Open Source Micromagnetic Solver, MuMax
-Plus, for Multi-GPU Operation" of Albrecht Jander (Oregon State University),
-proposed to the Huang Complex Supercomputing Seed Fund (2025-26). The goal is
-to run mumax⁺ on many GPUs, for larger and faster simulations.
+The goal of this work is to run mumax⁺ on many GPUs, for larger and faster
+simulations.
 
 The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
 
