@@ -209,4 +209,5 @@ class TestEnableStrayFields:
                         continue
                     wanted += strayfields_src_dst[src.name][dst.name]
 
-                assert np.all(abs(result - wanted) < 1e-10)
+                # relative limit: the sums differ by rounding (single precision)
+                assert np.all(abs(result - wanted) <= 1e-6 * np.max(abs(wanted)))
