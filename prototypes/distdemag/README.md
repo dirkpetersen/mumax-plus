@@ -76,7 +76,9 @@ one-GPU FFT stray field of mumax-plus (`StrayField`, `METHOD_FFT`, msat 1).
 Relative error about 2e-7 in fp32 (limit 2e-6) for 10 cases (demag of 3D and thin-film
 magnets, the 2D path of mumax-plus, stray field on a magnet beside the source,
 pbc with a tight master grid, where the images change max |h| of the stray
-field 7 times, 1 to 7 ranks). Swapping the xy and xz kernel components gives FAIL (0.45).
+field 7 times, 1 to 7 ranks). Swapping the xy and xz kernel components gives FAIL (0.45). With the double
+precision libraries (`-DFP_PRECISION=DOUBLE`) all 10 cases agree to below
+1e-15.
 Build it like kernelrows, inside the pixi environment, with the libraries of a
 CUDA 13 build and `-I$CONDA_PREFIX/include ... -lmpi -lcufft -lcurand`:
 
