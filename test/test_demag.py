@@ -151,3 +151,20 @@ class TestDemag:
 
         err = np.max(relative_error(mumaxplus_result, self.exact_aspect_Nxy))
         assert err < 1e-5
+
+
+def test_strayfield_kernel_after_fft():
+    """The FFT method frees the real-space kernel after its transform.
+    Reading StrayField.kernel must still give the full kernel, also twice,
+    and must not change the demag field."""
+    world = World((1e-9, 1.2e-9, 1.5e-9))
+    magnet = Ferromagnet(world, Grid((16, 8, 4)))
+    magnet.magnetization = (1, 0.3, -0.2)
+    demag = magnet.demag_field
+    h_before = demag.eval()
+    expected = _cpp._demag_kernel(
+        magnet._impl, demag.order, demag.epsilon, demag.switch_radius
+    )
+    assert np.array_equal(demag.kernel, expected)
+    assert np.array_equal(demag.kernel, expected)
+    assert np.allclose(demag.eval(), h_before, rtol=0, atol=1e-12)

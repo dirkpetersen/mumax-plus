@@ -51,6 +51,8 @@ class StrayFieldFFTExecutor : public StrayFieldExecutor {
   const StrayFieldKernel& kernel() const { return kernel_; }
 
  private:
+  bool is2D() const;
+
   StrayFieldKernel kernel_;
   int3 fftSize;
   std::vector<complex*> kfft, mfft, hfft;

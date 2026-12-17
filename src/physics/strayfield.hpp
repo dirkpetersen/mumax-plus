@@ -122,7 +122,8 @@ class StrayField : public FieldQuantity {
   /** Destructor. */
   ~StrayField();
 
-  /** Set the method for the computation of the stray field. */
+  /** Return and set the method for the computation of the stray field. */
+  StrayFieldExecutor::Method method() const { return executor_->method(); }
   void setMethod(StrayFieldExecutor::Method);
 
   /** Set the order for the asymptotic computation of the stray field. */

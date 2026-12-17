@@ -35,10 +35,14 @@ class StrayFieldKernel {
   double switchingradius() const;
   const Field& field() const;
 
-  void compute();
+  void compute() const;
+
+  /** Free the GPU memory of the kernel. field() computes it again if needed. */
+  void freeField() const;
 
  private:
-  std::unique_ptr<Field> kernel_;
+  std::shared_ptr<const System> system_;
+  mutable std::unique_ptr<Field> kernel_;
   int order_;
   double eps_;
   double switchingradius_;

@@ -28,6 +28,10 @@ void wrap_strayfield(py::module& m) {
       .def_property("switching_radius", &StrayField::switchingradius,
                     &StrayField::setSwitchingradius)
       .def_property_readonly("kernel", [](const StrayField& sf) {
-        return fieldToArray(sf.kernel().field());
+        auto kernel = fieldToArray(sf.kernel().field());
+        // The FFT method only keeps the transformed kernel on the gpu.
+        if (sf.method() == StrayFieldExecutor::METHOD_FFT)
+          sf.kernel().freeField();
+        return kernel;
       });
 }

@@ -169,11 +169,11 @@ StrayFieldFFTExecutor::StrayFieldFFTExecutor(const Magnet* magnet,
   fftSize = {size.x / 2 + 1, size.y, size.z};
   int ncells = fftSize.x * fftSize.y * fftSize.z;
 
+  // A 2D kernel in the plane of the magnet needs only the xx, yy, zz and xy
+  // components (see exec).
+  if (is2D())
+    kfft.resize(4);
   for (auto& p : kfft)
-    cudaMalloc(reinterpret_cast<void**>(&p), ncells * sizeof(complex));
-  for (auto& p : mfft)
-    cudaMalloc(reinterpret_cast<void**>(&p), ncells * sizeof(complex));
-  for (auto& p : hfft)
     cudaMalloc(reinterpret_cast<void**>(&p), ncells * sizeof(complex));
 
   checkCufftResult(cufftPlan3d(&forwardPlan, size.z, size.y, size.x, FFT));
@@ -182,9 +182,21 @@ StrayFieldFFTExecutor::StrayFieldFFTExecutor(const Magnet* magnet,
   cufftSetStream(forwardPlan, getCudaStream());
   cufftSetStream(backwardPlan, getCudaStream());
 
-  for (int comp = 0; comp < 6; comp++)
+  for (int comp = 0; comp < static_cast<int>(kfft.size()); comp++)
     checkCufftResult(
         fftExec(forwardPlan, kernel_.field().device_ptr(comp), kfft.at(comp)));
+  // The real-space kernel is not needed after its FFT. Free it before the
+  // m and h buffers are allocated, to keep the peak memory low.
+  kernel_.freeField();
+
+  for (auto& p : mfft)
+    cudaMalloc(reinterpret_cast<void**>(&p), ncells * sizeof(complex));
+  for (auto& p : hfft)
+    cudaMalloc(reinterpret_cast<void**>(&p), ncells * sizeof(complex));
+}
+
+bool StrayFieldFFTExecutor::is2D() const {
+  return kernel_.grid().size().z == 1 && kernel_.grid().origin().z == 0;
 }
 
 StrayFieldFFTExecutor::~StrayFieldFFTExecutor() {
@@ -222,7 +234,7 @@ Field StrayFieldFFTExecutor::exec() const {
   // apply kernel on m_fft
   int ncells = fftSize.x * fftSize.y * fftSize.z;
   complex preFactor{-MU0 / kernel_.grid().ncells(), 0};
-  if (kernel_.grid().size().z == 1 && kernel_.grid().origin().z == 0) {
+  if (is2D()) {
     // if the h field and m field are two dimensional AND are in the same plane
     // (kernel grid origin at z=0) then the kernel matrix has only 4 relevant
     // components and a more efficient cuda kernel can be used:

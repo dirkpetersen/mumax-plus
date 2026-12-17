@@ -20,7 +20,7 @@ StrayFieldKernel::StrayFieldKernel(Grid grid,
   if (order < 3 || order > 12) {
     throw std::invalid_argument("The order should be between 3 and 12.");
   }
-  kernel_ = std::make_unique<Field>(std::make_shared<System>(world, grid), 6);
+  system_ = std::make_shared<System>(world, grid);
   compute();
 }
 
@@ -35,7 +35,7 @@ StrayFieldKernel::StrayFieldKernel(Grid dst,
 StrayFieldKernel::~StrayFieldKernel() {}
 
 std::shared_ptr<const System> StrayFieldKernel::kernelSystem() const {
-  return kernel_->system();
+  return system_;
 }
 
 __global__ void k_strayFieldKernel(CuField kernel,
@@ -123,7 +123,9 @@ __global__ void k_strayFieldKernel(CuField kernel,
   kernel.setValueInCell(idx, 5, Nyz);
 }
 
-void StrayFieldKernel::compute() {
+void StrayFieldKernel::compute() const {
+  if (!kernel_)
+    kernel_ = std::make_unique<Field>(system_, 6);
   cudaLaunch(grid().ncells(), k_strayFieldKernel, kernel_->cu(), mastergrid(),
              pbcRepetitions(), order_, eps_, switchingradius_);
 }
@@ -150,7 +152,13 @@ double StrayFieldKernel::switchingradius() const {
   return switchingradius_;
 }
 const Field& StrayFieldKernel::field() const {
+  if (!kernel_)
+    compute();
   return *kernel_;
+}
+
+void StrayFieldKernel::freeField() {
+  kernel_.reset();
 }
 
 Grid StrayFieldKernel::kernelGrid(Grid dst, Grid src) {
