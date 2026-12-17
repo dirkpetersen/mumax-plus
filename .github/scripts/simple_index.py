@@ -29,6 +29,7 @@ def page(title, links):
     body = "\n".join(
         f'<a href="{html.escape(h)}">{html.escape(t)}</a><br>' for t, h in links
     )
+    title = html.escape(title)
     head = f"<!DOCTYPE html>\n<html><head><title>{title}</title></head><body>\n"
     return head + body + "\n</body></html>\n"
 

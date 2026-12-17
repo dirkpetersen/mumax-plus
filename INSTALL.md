@@ -28,6 +28,19 @@ then you can simply run `pip install mumaxplus` to automatically install mumax�
 > pip install mumaxplus -f https://github.com/mumax/plus/releases/expanded_assets/v1.2.0
 > ```
 
+### Wheels from this fork (dirkpetersen/mumax-plus)
+
+This fork publishes its own Linux wheels on its [GitHub releases](https://github.com/dirkpetersen/mumax-plus/releases) and in a pip index on GitHub Pages. Install them with:
+
+```bash
+pip install mumaxplus==1.2.2+dp1 --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+```
+
+- Give the version. If you do not, pip installs a newer upstream version from PyPI as soon as there is one.
+- The wheels are for Linux x86_64 only, Python 3.11 to 3.15.
+- They run on NVIDIA GPUs from Pascal (compute capability 6.0) and newer, with an NVIDIA driver of version 525.60.13 or newer.
+- cuFFT and cuRAND come from the `nvidia-cufft-cu12` and `nvidia-curand-cu12` pip packages. On Linux, pip installs these packages also when it builds mumax⁺ from source.
+
 ## Option 3: Building from source
 
 mumax⁺ should work on any NVIDIA GPU. If no wheel is available for your system/GPU (or you want to contribute to mumax⁺ development), you will have to build mumax⁺ from source.

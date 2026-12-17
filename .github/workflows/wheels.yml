@@ -3,10 +3,15 @@ name: Release wheels
 # Push a tag v<version> to build the Linux wheels, attach them to a GitHub
 # Release and update the pip index on GitHub Pages (see deploy-docs.yml).
 # The build settings are in [tool.cibuildwheel] in pyproject.toml.
+# Tag only a commit that is already in master: the pip index step runs the
+# script from master (see deploy-docs.yml).
 
 on:
   push:
     tags: ["v*"]
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -49,7 +54,7 @@ jobs:
           path: wheelhouse
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: wheelhouse/*.whl
 

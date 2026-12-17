@@ -12,8 +12,8 @@ dependencies = [
   "pyovf>=0.2.15",
   "tqdm",
   # Release wheels do not bundle cuFFT and cuRAND (see [tool.cibuildwheel]).
-  "nvidia-cufft-cu12>=11.4; sys_platform == 'linux'",
-  "nvidia-curand-cu12>=10.3.10; sys_platform == 'linux'",
+  "nvidia-cufft-cu12; sys_platform == 'linux'",
+  "nvidia-curand-cu12; sys_platform == 'linux'",
 ]
 requires-python = ">=3.11"
 authors = [

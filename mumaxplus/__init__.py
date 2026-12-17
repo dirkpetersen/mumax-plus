@@ -61,7 +61,7 @@ try:
         for _path in _nvidia.__path__:
             for _file in _glob.glob(_os.path.join(_path, _lib)):
                 _ctypes.CDLL(_file, mode=_ctypes.RTLD_GLOBAL)
-except ImportError:
+except (ImportError, OSError):
     pass
 
 # Load the appropriate C++ binary
@@ -123,4 +123,4 @@ __all__ = [
     "util",
     "FP_PRECISION",
 ]
-__version__ = "1.2.2"
+__version__ = "1.2.2+dp1"

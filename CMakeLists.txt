@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 
-# Build for the GPU of this machine, unless a list is given (release wheels set CUDAARCHS).
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+# Build for the GPU of this machine, unless the CUDAARCHS environment variable
+# gives a list (release wheels do this). A cached value is not used, because an
+# old build folder can hold a stale one.
+if(DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES $ENV{CUDAARCHS})
+else()
     set(CMAKE_CUDA_ARCHITECTURES native)
 endif()
 
