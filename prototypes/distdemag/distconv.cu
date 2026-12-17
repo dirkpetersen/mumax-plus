@@ -58,13 +58,18 @@ __host__ __device__ float testValue(long idx, int comp, int seed) {
   return (h & 0xffff) / 32768.0f - 1.0f;
 }
 
-// m[c][yl][z][x] for global rows y0 .. y0+nyl-1 of a (ny, nz, nx) grid.
-__global__ void k_fillM(float* m, long nPerComp, long offset) {
+// m[c][z][yl][x] (the mumax-plus Field layout) for global rows y0 .. y0+nyl-1
+// of a magnet with ny rows. The value depends on the global cell only.
+__global__ void k_fillM(float* m, long nPerComp, int nyl, int nx, int y0, int ny) {
   long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
   if (i >= nPerComp)
     return;
+  int x = i % nx;
+  int yl = (i / nx) % nyl;
+  long z = i / (static_cast<long>(nx) * nyl);
+  long g = (z * ny + y0 + yl) * nx + x;
   for (int c = 0; c < 3; c++)
-    m[c * nPerComp + i] = testValue(offset + i, c, 1);
+    m[c * nPerComp + i] = testValue(g, c, 1);
 }
 
 // Real-space kernel K[c][yl][z][x] on the padded grid, rows y0 ...
@@ -80,26 +85,28 @@ __global__ void k_fillK(float* k, long nPerComp, long offset, bool delta, int pz
     k[c * nPerComp + i] = delta ? (c < 3 && atShift ? 1.0f : 0.0f) : testValue(g, c, 2);
 }
 
-// in [nyl][nz][nx] -> out [nyl][pz][px], zero padded in z and x.
-__global__ void k_pad(float* out, const float* in, long n, int nz, int nx, int pz, int px) {
+// in [nz][nyl][nx] (Field layout) -> out [nyl][pz][px], zero padded in z and x.
+// The private FFT buffer has y outermost, so each y row is one 2D (z, x) FFT.
+__global__ void k_pad(float* out, const float* in, long n, int nyl, int nz, int nx, int pz,
+                      int px) {
   long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
   if (i >= n)
     return;
   int x = i % px;
   int z = (i / px) % pz;
   long y = i / (static_cast<long>(px) * pz);
-  out[i] = (z < nz && x < nx) ? in[(y * nz + z) * nx + x] : 0.0f;
+  out[i] = (z < nz && x < nx) ? in[(static_cast<long>(z) * nyl + y) * nx + x] : 0.0f;
 }
 
-// in [nyl][pz][px] -> out [nyl][nz][nx], from the last cells, scaled.
-__global__ void k_unpad(float* out, const float* in, long n, int nz, int nx, int pz, int px,
-                        float scale) {
+// in [nyl][pz][px] -> out [nz][nyl][nx] (Field layout), from the last cells, scaled.
+__global__ void k_unpad(float* out, const float* in, long n, int nyl, int nz, int nx, int pz,
+                        int px, float scale) {
   long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
   if (i >= n)
     return;
   int x = i % nx;
-  int z = (i / nx) % nz;
-  long y = i / (static_cast<long>(nx) * nz);
+  long y = (i / nx) % nyl;
+  int z = i / (static_cast<long>(nx) * nyl);
   out[i] = scale * in[(y * pz + (pz - nz + z)) * px + (px - nx + x)];
 }
 
@@ -324,8 +331,7 @@ int main(int argc, char** argv) {
   CK(cudaMalloc(&r, nR * sizeof(float)));
   CK(cudaMalloc(&mf, 3 * fm.slab * sizeof(cufftComplex)));
 
-  long offset = static_cast<long>(fm.rowStart[cm.rank]) * nz * nx;
-  k_fillM<<<blocks(nM), 256>>>(m, nM, offset);
+  k_fillM<<<blocks(nM), 256>>>(m, nM, nyl, nx, fm.rowStart[cm.rank], ny);
   float scale = 1.0f / (static_cast<float>(px) * py * pz);
 
   double t = 0;
@@ -333,13 +339,13 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     double t0 = MPI_Wtime();
     for (int c = 0; c < 3; c++) {
-      k_pad<<<blocks(nR), 256>>>(r, m + c * nM, nR, nz, nx, pz, px);
+      k_pad<<<blocks(nR), 256>>>(r, m + c * nM, nR, nyl, nz, nx, pz, px);
       fm.forward(r, mf + c * fm.slab, packed);
     }
     k_apply<<<blocks(fm.slab), 256>>>(mf, mf, kf, fm.slab);
     for (int c = 0; c < 3; c++) {
       fm.backward(mf + c * fm.slab, r, packed, py - ny);
-      k_unpad<<<blocks(nM), 256>>>(h + c * nM, r, nM, nz, nx, pz, px, scale);
+      k_unpad<<<blocks(nM), 256>>>(h + c * nM, r, nM, nyl, nz, nx, pz, px, scale);
     }
     CK(cudaDeviceSynchronize());
     MPI_Barrier(MPI_COMM_WORLD);
@@ -374,11 +380,20 @@ int main(int argc, char** argv) {
       counts.push_back(fm.rowCount[q] * nz * nx);
       displs.push_back(fm.rowStart[q] * nz * nx);
     }
-    std::vector<float> hAll(cm.rank == 0 ? 3 * nAll : 0);
+    std::vector<float> blocksAll(cm.rank == 0 ? 3 * nAll : 0), hAll(blocksAll.size());
     for (int c = 0; c < 3; c++)
       CK(MPI_Gatherv(hLocal.data() + c * nM, static_cast<int>(nM), MPI_FLOAT,
-                     cm.rank == 0 ? hAll.data() + c * nAll : nullptr, counts.data(),
+                     cm.rank == 0 ? blocksAll.data() + c * nAll : nullptr, counts.data(),
                      displs.data(), MPI_FLOAT, 0, MPI_COMM_WORLD));
+    // rank q sent [z][rows of q][x]; put it in the global Field layout [z][y][x]
+    if (cm.rank == 0)
+      for (int c = 0; c < 3; c++)
+        for (int q = 0; q < cm.P; q++)
+          for (long z = 0; z < nz; z++)
+            for (int yl = 0; yl < fm.rowCount[q]; yl++)
+              for (int x = 0; x < nx; x++)
+                hAll[c * nAll + (z * ny + fm.rowStart[q] + yl) * nx + x] =
+                    blocksAll[c * nAll + displs[q] + (z * fm.rowCount[q] + yl) * nx + x];
     if (cm.rank == 0) {
       long nP = static_cast<long>(py) * pz * px, nc = static_cast<long>(py) * pz * (px / 2 + 1);
       float *M, *K, *MP, *H;
@@ -389,14 +404,15 @@ int main(int argc, char** argv) {
       CK(cudaMalloc(&H, 3 * nAll * sizeof(float)));
       CK(cudaMalloc(&MF, 3 * nc * sizeof(cufftComplex)));
       CK(cudaMalloc(&KF, 6 * nc * sizeof(cufftComplex)));
-      k_fillM<<<blocks(nAll), 256>>>(M, nAll, 0);
+      k_fillM<<<blocks(nAll), 256>>>(M, nAll, ny, nx, 0, ny);
       k_fillK<<<blocks(nP), 256>>>(K, nP, 0, false, pz, px, 0, 0, 0);
       cufftHandle pf, pb;
       CK(cufftPlan3d(&pf, py, pz, px, CUFFT_R2C));
       CK(cufftPlan3d(&pb, py, pz, px, CUFFT_C2R));
       for (int c = 0; c < 3; c++) {
         long nRows = static_cast<long>(ny) * pz * px;  // the memset fills the other rows
-        k_pad<<<blocks(nRows), 256>>>(MP + c * nP, M + c * nAll, nRows, nz, nx, pz, px);
+        k_pad<<<blocks(nRows), 256>>>(MP + c * nP, M + c * nAll, nRows, ny, nz, nx, pz,
+                                      px);
         // k_pad pads z and x; rows ny .. py-1 must be zero too
         CK(cudaMemset(MP + c * nP + static_cast<long>(ny) * pz * px, 0,
                       static_cast<long>(py - ny) * pz * px * sizeof(float)));
@@ -410,7 +426,7 @@ int main(int argc, char** argv) {
         // unpad also in y: the last ny rows
         k_unpad<<<blocks(nAll), 256>>>(H + c * nAll,
                                        MP + c * nP + static_cast<long>(py - ny) * pz * px,
-                                       nAll, nz, nx, pz, px, scale);
+                                       nAll, ny, nz, nx, pz, px, scale);
       }
       want.resize(3 * nAll);
       CK(cudaMemcpy(want.data(), H, 3 * nAll * sizeof(float), cudaMemcpyDeviceToHost));

@@ -6,6 +6,8 @@ a functional test).
 
 - The magnet (nx, ny, nz) is split along y in uneven blocks, so thin films
   (nz = 1) and any size work. Ranks must be <= ny and <= px/2 + 1.
+- m and h use the mumax-plus Field layout [z][y rows of this rank][x]. The
+  pad and unpad kernels reorder to a private [y][z][x] FFT buffer.
 - The padded grid follows `StrayFieldKernel::kernelGrid`: m is in the first n
   cells of each axis, h is read from the last n cells.
 - Forward: pad in z and x only, 2D R2C FFT over (z, x) per local y row,
