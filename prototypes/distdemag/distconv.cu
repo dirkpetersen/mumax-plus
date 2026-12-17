@@ -60,12 +60,28 @@ static void check(long code, const char* what, int line) {
   }
 }
 
-static int blocks(long n) { return static_cast<int>((n + 255) / 256); }
+// At least one block: a rank can own 0 cells, and the kernels check the bound.
+static int blocks(long n) { return std::max(1, static_cast<int>((n + 255) / 256)); }
 
 // Padded size as in StrayFieldKernel::kernelGrid: src + dst - 1, made even if > 5.
 static int paddedSize(int ns, int nd) {
   int p = ns + nd - 1;
   return (p > 5 && p % 2 == 1) ? p + 1 : p;
+}
+
+// Rows per rank: even, or "skew" (no rows on rank `empty`), so that the code
+// also runs with ranks that own no rows of a magnet, as with a real Field
+// decomposition by world position.
+static std::vector<int> rowSplit(int n, int P, bool skew, int empty) {
+  std::vector<int> count(P, 0);
+  int users = skew && P > 1 ? P - 1 : P;
+  for (int i = 0, r = 0; r < P; r++) {
+    if (users < P && r == empty)
+      continue;
+    count[r] = n / users + (i < n % users ? 1 : 0);
+    i++;
+  }
+  return count;
 }
 
 // Uneven split of n items over P ranks: start and count of rank r.
@@ -191,13 +207,15 @@ struct DistFFT {
   complex* c1;
   std::vector<complex> hostSend, hostRecv;
 
-  DistFFT(Comm cm_, int nyIn, int nyOut, int py_, int pz_, int px_)
-      : cm(cm_), py(py_), pz(pz_), px(px_), pxc(px_ / 2 + 1) {
-    for (int r = 0; r < cm.P; r++) {
-      rowStart.push_back(splitStart(nyIn, cm.P, r));
-      rowCount.push_back(splitCount(nyIn, cm.P, r));
-      outStart.push_back(splitStart(nyOut, cm.P, r));
-      outCount.push_back(splitCount(nyOut, cm.P, r));
+  // inRows, outRows: rows per rank (a rank can have 0); the complex x
+  // columns are split evenly, so ranks past px/2+1 have 0 columns.
+  DistFFT(Comm cm_, std::vector<int> inRows, std::vector<int> outRows, int py_, int pz_,
+          int px_)
+      : cm(cm_), py(py_), pz(pz_), px(px_), pxc(px_ / 2 + 1), rowCount(inRows),
+        outCount(outRows) {
+    for (int r = 0, a = 0, b = 0; r < cm.P; a += rowCount[r], b += outCount[r], r++) {
+      rowStart.push_back(a);
+      outStart.push_back(b);
       xcStart.push_back(splitStart(pxc, cm.P, r));
       xcCount.push_back(splitCount(pxc, cm.P, r));
     }
@@ -206,20 +224,23 @@ struct DistFFT {
     nxs = xcCount[cm.rank];
     stage1 = static_cast<long>(std::max(nyl, nylOut)) * pz * pxc;
     slab = static_cast<long>(py) * pz * nxs;
+    // no plans for a batch of 0: cuFFT rejects it
     if (pz > 1) {
       int n2[2] = {pz, px};
-      CK(cufftPlanMany(&plan1F, 2, n2, nullptr, 1, pz * px, nullptr, 1, pz * pxc,
-                       R2C, nyl));
+      if (nyl > 0)
+        CK(cufftPlanMany(&plan1F, 2, n2, nullptr, 1, pz * px, nullptr, 1, pz * pxc,
+                         R2C, nyl));
       if (nylOut > 0)  // the kernel transform needs no backward plan
         CK(cufftPlanMany(&plan1B, 2, n2, nullptr, 1, pz * pxc, nullptr, 1, pz * px,
                          C2R, nylOut));
     } else {
       int n1[1] = {px};
-      CK(cufftPlanMany(&plan1F, 1, n1, nullptr, 1, px, nullptr, 1, pxc, R2C, nyl));
+      if (nyl > 0)
+        CK(cufftPlanMany(&plan1F, 1, n1, nullptr, 1, px, nullptr, 1, pxc, R2C, nyl));
       if (nylOut > 0)
         CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nylOut));
     }
-    if (py > 1) {  // a length 1 FFT is the identity
+    if (py > 1 && nxs > 0) {  // a length 1 FFT is the identity
       int n1[1] = {py};
       int stride = pz * nxs;
       CK(cufftPlanMany(&planY, 1, n1, n1, stride, 1, n1, stride, 1, C2C, stride));
@@ -231,7 +252,8 @@ struct DistFFT {
   }
 
   ~DistFFT() {
-    cufftDestroy(plan1F);
+    if (plan1F)
+      cufftDestroy(plan1F);
     if (plan1B)
       cufftDestroy(plan1B);
     if (planY)
@@ -264,7 +286,8 @@ struct DistFFT {
 
   // real [nyl][pz][px] (padded in z and x) -> complex [py][pz][nxs].
   void forward(real* in, complex* out, complex* packed) {
-    CK(execR2C(plan1F, in, c1));
+    if (nyl > 0)
+      CK(execR2C(plan1F, in, c1));
     // block for rank s: [nyl][pz][xc of s]
     std::vector<long> sc(cm.P), sd(cm.P), rc(cm.P), rd(cm.P);
     long pos = 0;  // in packed
@@ -313,7 +336,8 @@ struct DistFFT {
                         xcCount[s] * sizeof(complex),
                         xcCount[s] * sizeof(complex), static_cast<size_t>(nylOut) * pz,
                         cudaMemcpyDeviceToDevice));
-    CK(execC2R(plan1B, c1, out));
+    if (nylOut > 0)
+      CK(execC2R(plan1B, c1, out));
   }
 };
 
@@ -334,8 +358,9 @@ int main(int argc, char** argv) {
 
   if (argc < 5) {
     if (cm.rank == 0)
-      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta|corner [reps [dx dy dz]]\n"
-                           "  n: source magnet, d: destination magnet (default: same)\n");
+      std::fprintf(stderr, "usage: distconv nx ny nz ref|delta|corner [reps [dx dy dz [skew]]]\n"
+                           "  n: source magnet, d: destination magnet (default: same)\n"
+                           "  skew: no source rows on rank 0, no destination rows on the last\n");
     MPI_Finalize();
     return 1;
   }
@@ -355,19 +380,22 @@ int main(int argc, char** argv) {
     return 1;
   }
   int reps = argc > 5 ? std::max(1, std::atoi(argv[5])) : 5;
+  bool skew = argc > 9 && std::strcmp(argv[9], "skew") == 0;
   int dx = argc > 8 ? std::atoi(argv[6]) : nx;
   int dy = argc > 8 ? std::atoi(argv[7]) : ny;
   int dz = argc > 8 ? std::atoi(argv[8]) : nz;
   int px = paddedSize(nx, dx), py = paddedSize(ny, dy), pz = paddedSize(nz, dz);
-  if (std::min({nx, ny, nz, dx, dy, dz}) < 1 || cm.P > std::min(ny, dy) ||
-      cm.P > px / 2 + 1) {
+  if (std::min({nx, ny, nz, dx, dy, dz}) < 1) {
     if (cm.rank == 0)
-      std::fprintf(stderr, "need sizes >= 1, ranks <= ny, dy and px/2+1\n");
+      std::fprintf(stderr, "need sizes >= 1\n");
     MPI_Finalize();
     return 1;
   }
 
-  DistFFT fm(cm, ny, dy, py, pz, px);  // source rows in, destination rows out
+  // source rows in, destination rows out; skew: no source rows on the first
+  // rank and no destination rows on the last rank
+  DistFFT fm(cm, rowSplit(ny, cm.P, skew, 0), rowSplit(dy, cm.P, skew, cm.P - 1), py, pz,
+             px);
   int nyl = fm.nyl, nylOut = fm.nylOut;
   long nM = static_cast<long>(nyl) * nz * nx;     // local source cells
   long nH = static_cast<long>(nylOut) * dz * dx;  // local destination cells
@@ -378,7 +406,8 @@ int main(int argc, char** argv) {
   // Kernel: real space on this rank's padded rows, transform, then free the
   // real-space kernel and its plans before the m and h buffers are made.
   {
-    DistFFT fk(cm, py, 0, py, pz, px);  // kernel rows (whole padded grid), forward only
+    // kernel rows (whole padded grid), forward only
+    DistFFT fk(cm, rowSplit(py, cm.P, false, 0), std::vector<int>(cm.P, 0), py, pz, px);
     if (fk.slab != fm.slab)  // same xc split, so the same k-space layout
       CK(1);
     long nK = static_cast<long>(fk.nyl) * pz * px;
@@ -526,9 +555,9 @@ int main(int argc, char** argv) {
   if (cm.rank == 0) {
     double rel = maxDiff / maxRef;
     bool ok = rel < tolerance;  // also false for NaN
-    std::printf("src %dx%dx%d, dst %dx%dx%d, padded %dx%dx%d, %d ranks, %d GPUs, %s: %.3f "
+    std::printf("src %dx%dx%d, dst %dx%dx%d, padded %dx%dx%d, %d ranks, %d GPUs, %s%s: %.3f "
                 "ms per convolution, max error / max |h| = %.2e %s (%s)\n",
-                nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, mode,
+                nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, mode, skew ? " skew" : "",
                 1e3 * t / reps, rel, ok ? "OK" : "FAIL", sizeof(real) == 8 ? "fp64" : "fp32");
     if (!ok)
       MPI_Abort(MPI_COMM_WORLD, 2);

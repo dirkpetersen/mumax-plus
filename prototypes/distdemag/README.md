@@ -5,7 +5,8 @@ magnet split over MPI ranks, one GPU per rank (or several ranks on one GPU for
 a functional test).
 
 - The magnet (nx, ny, nz) is split along y in uneven blocks, so thin films
-  (nz = 1) and any size work. Ranks must be <= ny, dy and px/2 + 1.
+  (nz = 1) and any size work. A rank can own no rows of a magnet and no
+  complex x columns, so any rank count works (`skew` tests this).
 - m and h use the mumax-plus Field layout [z][y rows of this rank][x]. The
   pad and unpad kernels reorder to a private [y][z][x] FFT buffer.
 - Source and destination magnets can differ in size (stray field between
