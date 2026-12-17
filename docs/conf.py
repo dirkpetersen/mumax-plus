@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.abspath("../mumaxplus"))
 
 project = "mumax⁺"
 # "Diego De Gusem, Oleh Kozynets, Ian Lateur, Lars Moreels, Jeroen Mulkers"
-author = "the DyNaMat group, Ghent University, Belgium."
+author = "the DyNaMat group, Ghent University, Belgium. Fork pages by dirkpetersen."
 release = "1.2.2"
 
 date = datetime.datetime.now()
@@ -79,14 +79,13 @@ templates_path = ['_templates']
 
 html_theme = "sphinx_book_theme"
 html_logo = "_static/nimble-plus.png"
-html_title = "mumax⁺"
+html_title = "mumax⁺ (fork by dirkpetersen)"
 
 html_static_path = ['_static']
 html_css_files = ['logo.css', 'custom.css']
 
 html_js_files = [
-    ('https://www.googletagmanager.com/gtag/js?id=G-YEPT1QRBRH', {'async': 'async'}),
-    'google-analytics.js',
+    # no upstream Google Analytics tag: this fork must not send views to upstream
     'js/svg-pan-zoom.min.js',
     'js/setup-pan-zoom.js',
 ]
@@ -118,7 +117,7 @@ html_theme_options = {
             "type": "fontawesome",
         },
         {
-            "name": "GitHub repository",
+            "name": "Original GitHub repository (mumax/plus)",
             "url": "https://github.com/mumax/plus",  # GitHub repo
             "icon": "fab fa-github",  #  
             "type": "fontawesome",
@@ -132,6 +131,20 @@ html_theme_options = {
     ],
     "icon_links_label": "Quick Links",  # screen reader label
     "use_download_button": False,
+    # Attribution banner on every page of the fork documentation.
+    "announcement": (
+        "<strong>Test fork: this site tests new infrastructure (multi-GPU, release "
+        "wheels, documentation). It is not the official mumax⁺ and not for "
+        "production use.</strong> "
+        'This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the '
+        '<a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, '
+        'Ghent University, Belgium</a>. The original project is at '
+        '<a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its '
+        'documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. '
+        'Please cite the original paper: L. Moreels et al., '
+        '<a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible '
+        'GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.'
+    ),
 }
 
 def setup(app):

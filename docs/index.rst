@@ -3,6 +3,83 @@
 mumax\ :sup:`+`
 =========================
 
+.. rubric:: Quick install (Linux, NVIDIA GPU)
+
+.. code-block:: bash
+
+   python3 -m venv mumaxplus && source mumaxplus/bin/activate
+   pip install "mumaxplus==1.2.2+dp1" --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+   python -c "import mumaxplus; print(mumaxplus.__version__)"
+
+You need Linux on x86_64, Python 3.11 to 3.15, an NVIDIA GPU of the Pascal
+generation (sm_60) or newer, and NVIDIA driver 525.60.13 or newer. pip also
+installs the CUDA libraries, so you do not need a CUDA toolkit. Keep the
+version pin: without it, pip can take a newer mumax⁺ release from PyPI in
+place of this fork. For the original mumax⁺, see its
+`installation instructions <https://mumax.github.io/plus/install.html>`_.
+
+.. warning::
+
+   **This is a test fork.** It exists only to test new infrastructure for
+   mumax⁺: multi-GPU runs with MPI, release wheels and this documentation
+   pipeline. It is not the official mumax⁺, it is not supported, and it is not
+   for production use. Its branches can change or go away at any time. For
+   real work, use the original mumax⁺ at
+   `github.com/mumax/plus <https://github.com/mumax/plus>`_.
+
+.. important::
+
+   **This is a fork of mumax⁺.** The original mumax⁺ is made by the
+   `DyNaMat group, Ghent University, Belgium
+   <https://www.ugent.be/we/solidstatesciences/dynamat/en>`_. All credit for
+   mumax⁺ goes to its authors.
+
+   - Original project: `github.com/mumax/plus <https://github.com/mumax/plus>`_
+   - Original documentation: `mumax.github.io/plus <https://mumax.github.io/plus/>`_
+   - This fork: `github.com/dirkpetersen/mumax-plus <https://github.com/dirkpetersen/mumax-plus>`_.
+     Read :doc:`about_fork` for what the fork adds.
+
+   **Please cite the original paper** if you use mumax⁺, also when you use
+   this fork:
+
+       Lars Moreels, Ian Lateur, Diego De Gusem, Jeroen Mulkers, Jonathan Maes,
+       Milorad V. Milošević, Jonathan Leliaert and Bartel Van Waeyenberge,
+       "mumax+: extensible GPU-accelerated micromagnetics and beyond",
+       *npj Computational Materials* **12**, 71 (2026).
+       `doi:10.1038/s41524-025-01893-y <https://doi.org/10.1038/s41524-025-01893-y>`_
+
+How to cite
+-----------
+
+BibTeX for the paper above (made from the ``CITATION.cff`` file of the
+original project and the journal record):
+
+.. code-block:: bibtex
+
+   @article{moreels2026mumaxplus,
+     author  = {Moreels, Lars and Lateur, Ian and De Gusem, Diego and
+                Mulkers, Jeroen and Maes, Jonathan and Milo{\v{s}}evi{\'c}, Milorad V. and
+                Leliaert, Jonathan and Van Waeyenberge, Bartel},
+     title   = {mumax+: extensible GPU-accelerated micromagnetics and beyond},
+     journal = {npj Computational Materials},
+     volume  = {12},
+     pages   = {71},
+     year    = {2026},
+     doi     = {10.1038/s41524-025-01893-y},
+     url     = {https://www.nature.com/articles/s41524-025-01893-y}
+   }
+
+The software itself is cited as "mumax⁺" by Jeroen Mulkers, Lars Moreels, Ian
+Lateur and Diego De Gusem (``CITATION.cff``, version 1.2.2), at
+https://github.com/mumax/plus.
+
+Licence
+-------
+
+mumax⁺ is free software under the
+`GNU General Public License, version 3 <https://github.com/mumax/plus/blob/master/LICENSE>`_.
+This fork uses the same licence, without change.
+
 Welcome to the documentation!
 -----------------------------
 
@@ -47,6 +124,7 @@ Contents
 .. toctree::
     :maxdepth: 1
 
+    about_fork
     install
     distributed
 
