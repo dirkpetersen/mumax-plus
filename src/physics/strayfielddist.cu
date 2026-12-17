@@ -6,6 +6,12 @@
 #include "strayfieldkernel.hpp"
 #include "system.hpp"
 
+const StrayFieldKernel& StrayFieldDistExecutor::kernel() const {
+  throw std::runtime_error(
+      "The demag kernel is not available in a distributed world: each rank holds "
+      "only its own rows");
+}
+
 #ifndef MUMAX_MPI
 
 struct StrayFieldDistExecutor::Impl {};
@@ -376,12 +382,6 @@ StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
 }
 
 StrayFieldDistExecutor::~StrayFieldDistExecutor() {}
-
-const StrayFieldKernel& StrayFieldDistExecutor::kernel() const {
-  throw std::runtime_error(
-      "The demag kernel is not available in a distributed world: each rank holds "
-      "only its own rows");
-}
 
 Field StrayFieldDistExecutor::exec() const {
   Impl& d = *impl_;
