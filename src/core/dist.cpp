@@ -1,17 +1,43 @@
 #include "dist.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "cudaerror.hpp"
 #include "field.hpp"
+#include "gpubuffer.hpp"
 #include "system.hpp"
 
 #ifdef MUMAX_MPI
 #include <mpi.h>
+#if __has_include(<mpi-ext.h>)
+#include <mpi-ext.h>  // Open MPI: MPIX_Query_cuda_support
 #endif
+#endif
+
+DistTimers& distTimers() {
+  static DistTimers timers;
+  return timers;
+}
+
+bool distTiming() {
+  static const bool on = [] {
+    const char* env = std::getenv("MUMAXPLUS_DIST_TIMERS");
+    return env && std::string(env) == "1";
+  }();
+  return on;
+}
+
+double distClock() {
+  cudaDeviceSynchronize();  // no throw: also called in a destructor
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 int splitStart(int n, int P, int r) {
   return r * (n / P) + (r < n % P ? r : n % P);
@@ -60,6 +86,9 @@ int distSize() {
 void distAbort(int code) {
   std::exit(code);
 }
+bool distCudaAware() {
+  return false;
+}
 real distMax(real value) {
   return value;
 }
@@ -92,6 +121,20 @@ static void check(int code) {
     throw std::runtime_error("MPI error " + std::to_string(code));
 }
 
+// One GPU per rank: the rank on its node picks one of the GPUs that the rank
+// can see. With one visible GPU (CUDA_VISIBLE_DEVICES per rank) this is GPU 0.
+static void selectDevice() {
+  MPI_Comm node;
+  check(MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL,
+                            &node));
+  int localRank;
+  check(MPI_Comm_rank(node, &localRank));
+  check(MPI_Comm_free(&node));
+  int count;
+  checkCudaError(cudaGetDeviceCount(&count));
+  checkCudaError(cudaSetDevice(localRank % count));
+}
+
 void distInit() {
   int started;
   check(MPI_Initialized(&started));
@@ -104,6 +147,25 @@ void distInit() {
         MPI_Finalize();
     });
   }
+  // shortcut: assumes no GPU memory of mumax+ exists before the first distributed
+  // World; check for a current context if users mix worlds in one script.
+  static bool deviceSelected = false;
+  if (!deviceSelected && distSize() > 1)
+    selectDevice();
+  deviceSelected = true;
+}
+
+bool distCudaAware() {
+  static const bool aware = [] {
+    if (const char* env = std::getenv("MUMAXPLUS_CUDA_AWARE"))
+      return std::string(env) == "1";
+#if defined(MPIX_CUDA_AWARE_SUPPORT) && MPIX_CUDA_AWARE_SUPPORT
+    return MPIX_Query_cuda_support() == 1;
+#else
+    return false;
+#endif
+  }();
+  return aware;
 }
 int distRank() {
   int r = 0, started;
@@ -149,32 +211,44 @@ void exchangeHalo(const Field& f) {
   int up = hi > 0 ? (r + 1) % P : MPI_PROC_NULL;
   int down = lo > 0 ? (r - 1 + P) % P : MPI_PROC_NULL;
   size_t width = sizeof(real) * n.x * HALO, pitch = sizeof(real) * n.x * n.y;
-  std::vector<real> sendBuf(static_cast<size_t>(n.x) * HALO * n.z),
-      recvBuf(sendBuf.size());
-  int count = static_cast<int>(sendBuf.size());
-  // shortcut: staged through the host; CUDA-aware MPI can send device rows
-  // directly, upgrade when the halo time matters on a multi-GPU node.
+  size_t size = static_cast<size_t>(n.x) * HALO * n.z;
+  int count = static_cast<int>(size);
+  DistTimer timer(distTimers().halo);
+  // CUDA-aware MPI sends the rows from GPU buffers, else they go through the host
+  bool aware = distCudaAware();
+  std::vector<real> hostSend, hostRecv;
+  GpuBuffer<real> gpuSend, gpuRecv;
+  if (aware) {
+    gpuSend.allocate(size);
+    gpuRecv.allocate(size);
+  } else {
+    hostSend.resize(size);
+    hostRecv.resize(size);
+  }
+  real* sendBuf = aware ? gpuSend.get() : hostSend.data();
+  real* recvBuf = aware ? gpuRecv.get() : hostRecv.data();
+  auto toBuf = aware ? cudaMemcpyDeviceToDevice : cudaMemcpyDeviceToHost;
+  auto fromBuf = aware ? cudaMemcpyDeviceToDevice : cudaMemcpyHostToDevice;
+  // send HALO rows from `from` to rank `dest`, receive rows from rank `src` into `to`
+  auto sendrecv = [&](const real* from, int dest, int tag, int src, real* to) {
+    if (dest != MPI_PROC_NULL)
+      checkCudaError(cudaMemcpy2D(sendBuf, width, from, pitch, width, n.z, toBuf));
+    // a device to device copy does not wait: MPI must see the packed rows, and
+    // the last copy out of recvBuf must be done
+    if (aware)
+      checkCudaError(cudaDeviceSynchronize());
+    check(MPI_Sendrecv(sendBuf, count, MPI_REAL_T, dest, tag, recvBuf, count,
+                       MPI_REAL_T, src, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
+    if (src != MPI_PROC_NULL)
+      checkCudaError(cudaMemcpy2D(to, pitch, recvBuf, width, width, n.z, fromBuf));
+  };
   auto rows = [&](real* base, int y) { return base + static_cast<size_t>(y) * n.x; };
   for (int c = 0; c < f.ncomp(); c++) {
     real* d = f.device_ptr(c);
     // top owned rows go up, into the low halo of the next rank
-    if (up != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(sendBuf.data(), width, rows(d, lo + owned - HALO),
-                                  pitch, width, n.z, cudaMemcpyDeviceToHost));
-    check(MPI_Sendrecv(sendBuf.data(), count, MPI_REAL_T, up, 0, recvBuf.data(), count,
-                       MPI_REAL_T, down, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
-    if (down != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(rows(d, 0), pitch, recvBuf.data(), width, width, n.z,
-                                  cudaMemcpyHostToDevice));
+    sendrecv(rows(d, lo + owned - HALO), up, 0, down, rows(d, 0));
     // bottom owned rows go down, into the high halo of the previous rank
-    if (down != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(sendBuf.data(), width, rows(d, lo), pitch, width, n.z,
-                                  cudaMemcpyDeviceToHost));
-    check(MPI_Sendrecv(sendBuf.data(), count, MPI_REAL_T, down, 1, recvBuf.data(),
-                       count, MPI_REAL_T, up, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
-    if (up != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(rows(d, lo + owned), pitch, recvBuf.data(), width,
-                                  width, n.z, cudaMemcpyHostToDevice));
+    sendrecv(rows(d, lo), down, 1, up, rows(d, lo + owned));
   }
 }
 

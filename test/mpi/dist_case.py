@@ -145,7 +145,13 @@ def case_refusals(distributed):
     return {w: np.array(refusal(w) if distributed else "") for w in whats}
 
 
+def case_cuda_aware(distributed):
+    World((1e-9, 1e-9, 1e-9), distributed=distributed)  # starts MPI
+    return {"aware": np.array(_cpp.mpi_cuda_aware())}
+
+
 CASES = {
+    "cuda_aware": case_cuda_aware,
     "roundtrip": case_roundtrip,
     "exchange": case_exchange,
     "evolve": case_evolve,

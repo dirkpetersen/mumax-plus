@@ -93,3 +93,57 @@ Known limits:
 
 - The all-to-all goes through host memory. Use CUDA-aware MPI or NCCL for speed.
 - MPI counts are int: the program stops above 2^30 complex values per message.
+
+## Run on a multi-GPU node (DGX-2, SuperPOD)
+
+These notes are for the distributed world of mumax-plus (`World(distributed=True)`),
+not for the prototypes above.
+
+GPU per rank. Start one MPI rank per GPU. mumax-plus gives each rank the GPU
+with the number (rank on its node) modulo (number of visible GPUs). So
+`mpirun -np 16` on a DGX-2 puts one rank on each of the 16 GPUs. If you set
+`CUDA_VISIBLE_DEVICES` to one GPU per rank, each rank uses that GPU. Create
+the distributed `World` before any other mumax-plus object, because the GPU is
+selected when that `World` is made.
+
+CUDA-aware MPI. The halo exchange and the demag all-to-all can send GPU
+memory directly (over NVLink and NVSwitch) instead of copying it through the
+host. mumax-plus uses this path if Open MPI reports CUDA support at run time
+(`MPIX_Query_cuda_support`). You can set it with `MUMAXPLUS_CUDA_AWARE=1` (on)
+or `MUMAXPLUS_CUDA_AWARE=0` (off). Set it for MPICH, Cray MPICH or MVAPICH2,
+because mumax-plus does not ask those libraries. Set it to 1 only if the MPI
+library really accepts GPU pointers, else the run stops with a segmentation
+fault. The benchmark below prints `cuda_aware` for each rank. Both paths give bitwise the same
+results (`test_cuda_aware_equals_host` in `test/test_distributed.py`).
+
+- Open MPI: `ompi_info --parsable --all | grep mpi_built_with_cuda_support`
+  must show `value:true`. On NVIDIA systems use HPC-X (Open MPI with UCX).
+  Use `--mca pml ucx` so that UCX moves the GPU buffers.
+- In the conda-forge Open MPI 5.0.11 of our pixi environment the `cuda`
+  accelerator component does not start (with driver 595), so the run time check
+  says "not CUDA-aware". With `MUMAXPLUS_CUDA_AWARE=1 mpirun --mca pml ucx`
+  the device path works and gives bitwise the same results as the host path.
+
+Benchmark. `test/mpi/bench_distributed.py` runs exchange, demag, uniaxial
+anisotropy and a bias field with a fixed time step, and prints the time per
+step of the slowest rank, split into halo exchange, demag (FFT, kernel product
+and all-to-all), the all-to-all alone, and the rest. The timers wait for the GPU,
+so they make the run a little slower. Strong scaling keeps the grid; weak
+scaling multiplies ny by the number of ranks.
+
+```bash
+B=test/mpi/bench_distributed.py
+python $B --scaling strong --np 1,2,4,8,16 --grid 4096,4096,16 --steps 20 \
+    --mpirun "mpirun --mca pml ucx --bind-to numa"
+python $B --scaling weak --np 1,2,4,8,16 --grid 4096,256,16 --steps 20 \
+    --mpirun "mpirun --mca pml ucx --bind-to numa"
+python $B --np 4 --grid 1024,1024,16 --verbose   # times of every rank
+```
+
+The driver adds `-np N` to the launcher. Under Slurm, start each run by hand
+(`srun -n 8 --gpus-per-task 1 python $B --run --grid 4096,4096,16`) and read the
+`BENCH` lines.
+
+Memory: a 4096x4096x16 grid has 268 million cells. On one GPU this is more
+than 32 GB, so the 1 rank run of the strong scaling can fail on a V100 32 GB
+(DGX-2). Start strong scaling at np 2 or 4 there.

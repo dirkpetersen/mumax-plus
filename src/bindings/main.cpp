@@ -11,6 +11,19 @@ PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
   m.def("mpi_rank", &distRank, "rank of this process in a distributed run (0 if not)");
   m.def("mpi_size", &distSize, "number of processes in a distributed run (1 if not)");
   m.def("mpi_abort", &distAbort, py::arg("code"), "stop all processes of the run");
+  m.def("mpi_cuda_aware", &distCudaAware, "true if MPI sends GPU memory directly");
+  m.def(
+      "dist_timers",
+      [](bool reset) {
+        DistTimers t = distTimers();
+        if (reset)
+          distTimers() = DistTimers();
+        return py::dict(py::arg("halo") = t.halo, py::arg("demag") = t.demag,
+                        py::arg("alltoall") = t.alltoall);
+      },
+      py::arg("reset") = false,
+      "seconds in the halo exchange, demag and its all-to-all on this rank "
+      "(counted only if MUMAXPLUS_DIST_TIMERS=1)");
   wrap_fieldquantity(m);
   wrap_altermagnetfieldquantity(m);
   wrap_antiferromagnetfieldquantity(m);

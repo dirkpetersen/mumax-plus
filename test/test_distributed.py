@@ -4,6 +4,7 @@ The cases are in mpi/dist_case.py. They run with mpirun on one GPU (the
 processes share it), so this checks correctness, not speed.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -25,10 +26,12 @@ needs_mpirun = pytest.mark.skipif(
 CASE_SCRIPT = os.path.join(os.path.dirname(__file__), "mpi", "dist_case.py")
 
 
-def run_split(case, nproc, tmp_path):
-    out = tmp_path / f"{case}-{nproc}.npz"
+def run_split(case, nproc, tmp_path, extra_env={}):
+    out = tmp_path / "-".join([case, str(nproc), *extra_env.values()])
+    out = out.with_suffix(".npz")
     # only the launcher environment: pytest may run under another MPI job
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMI"))}
+    env.update(extra_env)
     cmd = ["mpirun", "--oversubscribe", "-np", str(nproc), sys.executable, CASE_SCRIPT]
     result = subprocess.run(
         cmd + [case, str(out)], env=env, capture_output=True, text=True, timeout=600
@@ -79,6 +82,34 @@ def test_refusals(tmp_path):
     assert "one ferromagnet only" in str(messages["two_magnets"])
     assert "periodic boundaries must be given" in str(messages["set_pbc"])
     assert "Elastodynamics is not supported" in str(messages["elastodynamics"])
+
+
+@needs_mpirun
+@pytest.mark.parametrize("case", ["evolve_pbc", "demag"])
+def test_cuda_aware_equals_host(case, tmp_path):
+    # MPI sends GPU buffers directly or copies through the host: the same values
+    if not run_split("cuda_aware", 2, tmp_path)["aware"]:
+        pytest.skip("the MPI library is not CUDA-aware")
+    host = run_split(case, 3, tmp_path, {"MUMAXPLUS_CUDA_AWARE": "0"})
+    gpu = run_split(case, 3, tmp_path, {"MUMAXPLUS_CUDA_AWARE": "1"})
+    for key, wanted in host.items():
+        assert np.array_equal(gpu[key], wanted), key
+
+
+@needs_mpirun
+def test_bench_distributed():
+    script = os.path.join(os.path.dirname(__file__), "mpi", "bench_distributed.py")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMI"))}
+    cmd = [sys.executable, script, "--np", "1,2", "--grid", "32,16,2", "--steps", "2"]
+    cmd += ["--mpirun", "mpirun --oversubscribe", "--verbose"]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stderr[-3000:]
+    ranks = [json.loads(line) for line in result.stdout.splitlines() if "{" in line]
+    assert len(ranks) == 3
+    for r in ranks:
+        assert r["demag"] > 0 and r["step"] > r["demag"]
+        assert (r["halo"] > 0) == (r["np"] > 1)
+        assert (r["alltoall"] > 0) == (r["np"] > 1)
 
 
 def test_distributed_on_one_process():

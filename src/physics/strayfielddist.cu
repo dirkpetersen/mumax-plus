@@ -212,22 +212,30 @@ class DistFFT {
     int n2[2] = {pz, px}, n1[1] = {px};
     int dim = pz > 1 ? 2 : 1;
     int* nn = pz > 1 ? n2 : n1;
-    if (nyl > 0)
+    // the plans run on the stream of the other kernels, as in strayfieldfft.cu
+    if (nyl > 0) {
       checkCufft(cufftPlanMany(&plan1F, dim, nn, nullptr, 1, pz * px, nullptr, 1,
                                pz * pxc, R2C, nyl));
-    if (nylOut > 0)  // the kernel transform needs no backward plan
+      checkCufft(cufftSetStream(plan1F, getCudaStream()));
+    }
+    if (nylOut > 0) {  // the kernel transform needs no backward plan
       checkCufft(cufftPlanMany(&plan1B, dim, nn, nullptr, 1, pz * pxc, nullptr, 1,
                                pz * px, C2R, nylOut));
+      checkCufft(cufftSetStream(plan1B, getCudaStream()));
+    }
     if (hasPlanY()) {
       int ny[1] = {py};
       int stride = pz * nxs;
       checkCufft(
           cufftPlanMany(&planY, 1, ny, ny, stride, 1, ny, stride, 1, C2C, stride));
+      checkCufft(cufftSetStream(planY, getCudaStream()));
     }
     c1 = GpuBuffer<complex>(static_cast<size_t>(stage1));
-    long maxBuf = std::max(stage1, slab);
-    hostSend.resize(maxBuf);
-    hostRecv.resize(maxBuf);
+    if (!distCudaAware()) {  // CUDA-aware MPI sends GPU buffers directly
+      long maxBuf = std::max(stage1, slab);
+      hostSend.resize(maxBuf);
+      hostRecv.resize(maxBuf);
+    }
   }
 
   ~DistFFT() {
@@ -280,17 +288,20 @@ class DistFFT {
     if (hasPlanY())
       checkCufft(execC2C(planY, in, in, CUFFT_INVERSE));
     std::vector<long> sc(P), sd(P), rc(P), rd(P);
-    long rpos = 0;
+    long rpos = 0, spos = 0;
     for (int q = 0; q < P; q++) {
       sc[q] = static_cast<long>(outCount[q]) * pz * nxs;
-      sd[q] = static_cast<long>(oy + outStart[q]) * pz * nxs;
+      sd[q] = static_cast<long>(outStart[q]) * pz * nxs;
+      spos += sc[q];
     }
     for (int s = 0; s < P; s++) {
       rc[s] = static_cast<long>(nylOut) * pz * xcCount[s];
       rd[s] = rpos;
       rpos += rc[s];
     }
-    alltoallv(in, slab, sc, sd, packed, rpos, rc, rd);
+    // only the output rows oy ... are sent
+    alltoallv(in + static_cast<long>(oy) * pz * nxs, spos, sc, sd, packed, rpos, rc,
+              rd);
     for (int s = 0; s < P; s++)
       if (rc[s] > 0)
         checkCudaError(
@@ -324,8 +335,20 @@ class DistFFT {
       irc.push_back(2 * rc[r]);
       ird.push_back(2 * rd[r]);
     }
-    // shortcut: staged through the host; CUDA-aware MPI can send device
-    // buffers directly, upgrade on a multi-GPU node.
+    DistTimer timer(distTimers().alltoall);
+    if (distCudaAware()) {
+      // the own block on the GPU: some MPI libraries copy it with a host memcpy
+      if (sc[rank] > 0)
+        checkCudaError(cudaMemcpy(dRecv + rd[rank], dSend + sd[rank],
+                                  sc[rank] * sizeof(complex),
+                                  cudaMemcpyDeviceToDevice));
+      isc[rank] = irc[rank] = 0;
+      // cuFFT and the copies run on the GPU without a host wait
+      checkCudaError(cudaDeviceSynchronize());
+      checkMpi(MPI_Alltoallv(dSend, isc.data(), isd.data(), MPI_REAL_T, dRecv,
+                             irc.data(), ird.data(), MPI_REAL_T, MPI_COMM_WORLD));
+      return;
+    }
     if (nSend > 0)
       checkCudaError(cudaMemcpy(hostSend.data(), dSend, nSend * sizeof(complex),
                                 cudaMemcpyDeviceToHost));
@@ -387,6 +410,7 @@ StrayFieldDistExecutor::~StrayFieldDistExecutor() {}
 Field StrayFieldDistExecutor::exec() const {
   Impl& d = *impl_;
   DistFFT& fft = *d.fft;
+  DistTimer timer(distTimers().demag);
   long nPad = static_cast<long>(fft.nyl) * d.pz * d.px;
   if (!d.kernelDone) {  // in a scope: its buffers go back to the pool at the end
     // this rank's rows of the kernel, computed on a sub-grid (the kernel only
