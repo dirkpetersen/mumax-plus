@@ -6,11 +6,12 @@ False)`` gives the same case on one process, for the comparison.
 """
 
 import os
+import pathlib
 import sys
 
 import numpy as np
 
-from mumaxplus import Ferromagnet, Grid, StrayField, World, _cpp
+from mumaxplus import Ferromagnet, FieldQuantity, Grid, StrayField, World, _cpp
 
 WORKDIR = "."  # where cases write files
 
@@ -132,9 +133,24 @@ def case_ovf(distributed):
     result = {}
     for key, q in [("ovf_m", m.magnetization), ("ovf_msat", m.msat)]:
         path = os.path.join(WORKDIR, f"{key}-{_cpp.mpi_size()}.ovf")
-        q.save_ovf(path)
+        if _cpp.mpi_rank() == 0:
+            with open(path, "wb") as f:
+                f.write(b"x" * 10**6)  # a longer old file: no tail must remain
+        m.magnetization.average()  # an MPI_Allreduce: rank 0 has written the file
+        q.save_ovf(pathlib.Path(path))
         with open(path, "rb") as f:
             result[key] = np.frombuffer(f.read(), dtype=np.uint8)
+    # the default name, in the directory of the run
+    count = FieldQuantity._ovf_counts.get(m.magnetization.name, 0)
+    cwd = os.getcwd()
+    os.chdir(WORKDIR)
+    try:
+        m.magnetization.save_ovf()
+    finally:
+        os.chdir(cwd)
+    name = f"film_magnetization_{count:06d}.ovf"
+    with open(os.path.join(WORKDIR, name), "rb") as f:
+        assert f.read() == result["ovf_m"].tobytes()
     h = m.exchange_field.eval(rank0_only=True)
     m0 = m.magnetization.get(rank0_only=True)
     if _cpp.mpi_rank() > 0:
@@ -142,6 +158,19 @@ def case_ovf(distributed):
     else:
         result["h"], result["m"] = h, m0
     return result
+
+
+def case_minimize(distributed):
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed)
+    m = magnet(world, (24, 19, 2))
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.ku1 = 4e5
+    m.anisU = (0, 0.3, 1)
+    world.bias_magnetic_field = (0.01, 0.02, 0.1)
+    m.magnetization = lambda x, y, z: (np.cos(y * 1e8), np.sin(y * 1e8), 0.2)
+    m.minimize()
+    return {"m": m.magnetization(), "energy": np.array(m.total_energy())}
 
 
 def refusal(what):
@@ -183,6 +212,7 @@ CASES = {
     "evolve_demag": case_evolve_demag,
     "demag_narrow": lambda d: case_demag(d, size=(2, 12, 1)),
     "ovf": case_ovf,
+    "minimize": case_minimize,
 }
 
 

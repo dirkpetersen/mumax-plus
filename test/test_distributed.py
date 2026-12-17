@@ -59,6 +59,16 @@ def test_split_equals_single(case, nproc, tmp_path, monkeypatch):
 
 
 @needs_mpirun
+@pytest.mark.parametrize("nproc", [2, 3])
+def test_minimize_split_equals_single(nproc, tmp_path):
+    # not bitwise: the minimizer step uses sums over all cells, in another order
+    split = run_split("minimize", nproc, tmp_path)
+    single = dist_case.run("minimize", False)
+    assert np.allclose(split["m"], single["m"], rtol=0, atol=1e-6)
+    assert np.allclose(split["energy"], single["energy"], rtol=1e-5, atol=0)
+
+
+@needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3, 5])
 @pytest.mark.parametrize(
     "case", ["demag", "demag_pbc", "demag_thin", "demag_narrow", "evolve_demag"]

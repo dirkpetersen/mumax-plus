@@ -1,5 +1,6 @@
 """FieldQuantity implementation."""
 
+import os
 import struct
 from pathlib import Path
 
@@ -84,11 +85,10 @@ class FieldQuantity:
             In a distributed world, give the whole array on MPI rank 0 only, and
             None on the other ranks. Then the other ranks need no memory for the
             whole array. By default every rank gets the whole array. In both cases
-            the call is collective: all ranks must make it.
+            the call is collective: all ranks must make it. No effect when the
+            world is not split.
         """
-        if rank0_only:
-            return self._impl.eval(rank0_only=True)
-        return self._impl.eval()
+        return self._impl.eval(rank0_only=rank0_only)
 
     def __call__(self):
         """Evaluate the quantity."""
@@ -174,7 +174,7 @@ class FieldQuantity:
             header, footer = _ovf_header(
                 self.name, self.ncomp, self.grid.size, system.cellsize, system.time
             )
-            self._impl.write_ovf_rows(name, header, footer)
+            self._impl.write_ovf_rows(os.fspath(name), header, footer)
             return
         cx, cy, cz = system.cellsize
         ovf = pyovf.create(
@@ -246,5 +246,5 @@ def _ovf_header(title, ncomp, size, cellsize, time):
     lines += [f"# {k}nodes: {n}" for k, n in zip("xyz", size)]
     lines += [f"# {k}stepsize: {c:.15g}" for k, c in zip("xyz", cellsize)]
     lines += ["# End: Header", "# Begin: Data Binary 4"]
-    header = ("\n".join(lines) + "\n").encode("ascii") + struct.pack("<f", 1234567.0)
+    header = ("\n".join(lines) + "\n").encode() + struct.pack("<f", 1234567.0)
     return header, b"# End: Data Binary 4\n# End: Segment\n"

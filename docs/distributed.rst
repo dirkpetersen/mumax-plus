@@ -69,7 +69,9 @@ with ``mumaxplus.mpi_rank() == 0``:
    if mpi_rank() == 0:
        print(m)
 
-If one process raises an error, all processes stop.
+An error that the script does not catch stops all processes. If the script
+catches an error that only some processes raise, the other processes can wait for
+ever. An error in ``save_ovf`` always stops all processes.
 
 Output
 ------
@@ -115,6 +117,8 @@ Limits
 
 - Each process must own 2 rows (y) of the magnet or more.
 - The halo rows go through host memory, not directly from GPU to GPU.
+- ``save_ovf`` needs a file system that all processes share, and the
+  directory of the file must exist.
 - ``save_ovf`` writes little-endian data; the processes must run on
   little-endian machines (x86-64 and ARM are).
 - Other features (for example spin-transfer torque or temperature) are not

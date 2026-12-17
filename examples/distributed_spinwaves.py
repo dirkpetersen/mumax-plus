@@ -22,7 +22,7 @@ from mumaxplus import Ferromagnet, Grid, World, mpi_rank, mpi_size
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--size", type=int, nargs=3, default=(256, 128, 1))
-parser.add_argument("--snapshots", type=int, default=20)
+parser.add_argument("--snapshots", type=int, default=40)  # 40/ns = 2 fmax
 parser.add_argument("--out", default="spinwaves.out")
 args = parser.parse_args()
 

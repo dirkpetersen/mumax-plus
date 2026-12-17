@@ -93,6 +93,4 @@ class Variable(FieldQuantity):
 
     def get(self, rank0_only=False):
         """Get the variable value. For ``rank0_only``, see :func:`eval`."""
-        if rank0_only:
-            return self._impl.get(rank0_only=True)
-        return self._impl.get()
+        return self._impl.get(rank0_only=rank0_only)
