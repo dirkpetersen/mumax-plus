@@ -1,24 +1,39 @@
 # Distributed demag convolution prototype
 
-`distconv.cu` computes the demag convolution h = K * m on a padded grid that is
-split in z slabs over MPI ranks, and checks it against one 3D FFT
-convolution of the full grid on rank 0.
+`distconv.cu` computes the demag convolution h = K * m of mumax-plus with the
+magnet split over MPI ranks, one GPU per rank (or several ranks on one GPU for
+a functional test).
 
-Steps: 2D R2C FFT per z plane, all-to-all transpose to y slabs, 1D FFT along z,
-multiply with the kernel (6 components), and the same steps back.
+- The magnet (nx, ny, nz) is split along y in uneven blocks, so thin films
+  (nz = 1) and any size work. Ranks must be <= ny and <= px/2 + 1.
+- The padded grid follows `StrayFieldKernel::kernelGrid`: m is in the first n
+  cells of each axis, h is read from the last n cells.
+- Forward: pad in z and x only, 2D R2C FFT over (z, x) per local y row,
+  `MPI_Alltoallv` transpose to uneven slabs of the complex x axis, zero fill of
+  the y padding at the receiver, 1D FFT along y. Backward: the reverse, and
+  each rank gets back only its own output rows. So no rank transforms or sends
+  the zero padding of the split axis.
+- Every rank keeps only its slab of the transformed kernel. The real-space
+  kernel is freed after its transform.
+
+Checks:
+
+- `ref`: rank 0 computes one 3D FFT convolution of the full grid and compares.
+  Small grids only.
+- `delta`: K is a shifted identity, so h must equal m. Every rank checks its
+  own rows. Works for grids larger than one GPU.
 
 Build and run (CUDA and MPI from the pixi environment):
 
 ```bash
 nvcc -O2 -std=c++17 -arch=native -I$CONDA_PREFIX/include distconv.cu -o distconv \
     -L$CONDA_PREFIX/lib -Xlinker -rpath,$CONDA_PREFIX/lib -lmpi -lcufft
-mpirun --oversubscribe -np 4 ./distconv 512 512 64 5   # nx ny nz repetitions
+mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps]
+mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 ```
 
-ny and nz must be multiples of the rank count. Rank r uses GPU r % (GPU count),
-so several ranks can share one GPU for a functional test.
-
 Known limits:
+
 - The all-to-all goes through host memory. Use CUDA-aware MPI or NCCL for speed.
-- Every rank keeps the transformed kernel of its own y slab only, so the memory
-  per rank falls as 1/ranks, but the zero padding is still transformed.
+- Single precision only.
+- MPI counts are int: the program stops above 2^30 complex values per message.
