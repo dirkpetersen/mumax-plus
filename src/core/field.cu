@@ -100,7 +100,7 @@ CuField Field::cu() const {
 
 void Field::getData(real* buffer) const {
   for (int c = 0; c < ncomp_; c++) {
-    real* bufferComponent = buffer + c * grid().ncells();
+    real* bufferComponent = buffer + static_cast<size_t>(c) * grid().ncells();
     checkCudaError(cudaMemcpyAsync(bufferComponent, buffers_[c].get(),
                                    grid().ncells() * sizeof(real),
                                    cudaMemcpyDeviceToHost, getCudaStream()));
@@ -108,7 +108,7 @@ void Field::getData(real* buffer) const {
 }
 
 std::vector<real> Field::getData() const {
-  auto size = ncomp_ * grid().ncells();
+  auto size = static_cast<size_t>(ncomp_) * grid().ncells();
   std::vector<real> buffer(size, 0);
   getData(buffer.data());
 
@@ -117,7 +117,7 @@ std::vector<real> Field::getData() const {
 
 void Field::setData(const real* buffer) {
   for (int c = 0; c < ncomp_; c++) {
-    auto bufferComponent = buffer + c * grid().ncells();
+    auto bufferComponent = buffer + static_cast<size_t>(c) * grid().ncells();
     // Not async: a pinned host buffer could change before an async copy runs.
     checkCudaError(cudaMemcpy(buffers_[c].get(), bufferComponent,
                               grid().ncells() * sizeof(real), cudaMemcpyHostToDevice));

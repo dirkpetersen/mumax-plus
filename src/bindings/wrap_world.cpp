@@ -13,6 +13,11 @@
 #include "window.hpp"
 #include "wrappers.hpp"
 
+// The geometry and regions are read as one C-ordered block: copy transposed
+// arrays into that order first.
+template <typename T>
+using CArray = py::array_t<T, py::array::c_style | py::array::forcecast>;
+
 /* Helper function to add any magnet instance to the world*/
 template <typename FuncType>
 auto add_magnet(MumaxWorld* world,
@@ -25,11 +30,11 @@ auto add_magnet(MumaxWorld* world,
   GpuBuffer<unsigned int> regions;
 
   if (!py::isinstance<py::none>(geometryArray)) {
-    py::buffer_info buf = geometryArray.cast<py::array_t<bool>>().request();
+    py::buffer_info buf = geometryArray.cast<CArray<bool>>().request();
     geometry = GpuBuffer<bool>(buf.size, reinterpret_cast<bool*>(buf.ptr));
   }
   if (!py::isinstance<py::none>(regionsArray)) {
-    py::buffer_info buf = regionsArray.cast<py::array_t<unsigned int>>().request();
+    py::buffer_info buf = regionsArray.cast<CArray<unsigned int>>().request();
     regions =
         GpuBuffer<unsigned int>(buf.size, reinterpret_cast<unsigned int*>(buf.ptr));
   }
