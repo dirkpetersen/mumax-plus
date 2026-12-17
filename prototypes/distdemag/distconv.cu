@@ -268,7 +268,11 @@ int main(int argc, char** argv) {
   CK(cudaGetDeviceCount(&ndev));
   if (ndev < 1)
     CK(1);
-  CK(cudaSetDevice(cm.rank % ndev));
+  MPI_Comm node;  // node-local rank picks the GPU, also with several nodes
+  CK(MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &node));
+  int nodeRank;
+  CK(MPI_Comm_rank(node, &nodeRank));
+  CK(cudaSetDevice(nodeRank % ndev));
 
   if (argc < 5) {
     if (cm.rank == 0)
@@ -288,29 +292,37 @@ int main(int argc, char** argv) {
   }
 
   DistFFT fm(cm, ny, py, pz, px);  // magnet rows
-  DistFFT fk(cm, py, py, pz, px);  // kernel rows (whole padded grid)
   int nyl = fm.nyl;
-  long nM = static_cast<long>(nyl) * nz * nx;        // local magnet cells
-  long nR = static_cast<long>(nyl) * pz * px;        // local padded (z, x) cells
-  long nK = static_cast<long>(fk.nyl) * pz * px;     // local kernel cells
-  long maxPacked = std::max({fm.stage1, fm.slab, fk.stage1, fk.slab});
+  long nM = static_cast<long>(nyl) * nz * nx;  // local magnet cells
+  long nR = static_cast<long>(nyl) * pz * px;  // local padded (z, x) cells
+  cufftComplex *kf, *packed;
+  CK(cudaMalloc(&kf, 6 * fm.slab * sizeof(cufftComplex)));
 
-  float *m, *h, *r, *k;
-  cufftComplex *mf, *kf, *packed;
+  // Kernel: real space on this rank's padded rows, transform, then free the
+  // real-space kernel and its plans before the m and h buffers are made.
+  {
+    DistFFT fk(cm, py, py, pz, px);  // kernel rows (whole padded grid)
+    if (fk.slab != fm.slab)  // same xc split, so the same k-space layout
+      CK(1);
+    long nK = static_cast<long>(fk.nyl) * pz * px;
+    float* k;
+    CK(cudaMalloc(&k, 6 * nK * sizeof(float)));
+    CK(cudaMalloc(&packed, std::max(fk.stage1, fk.slab) * sizeof(cufftComplex)));
+    k_fillK<<<blocks(nK), 256>>>(k, nK, static_cast<long>(fk.rowStart[cm.rank]) * pz * px,
+                                 delta, pz, px, py - ny, pz - nz, px - nx);
+    for (int c = 0; c < 6; c++)
+      fk.forward(k + c * nK, kf + c * fk.slab, packed);
+    CK(cudaFree(k));
+    CK(cudaFree(packed));
+  }
+
+  float *m, *h, *r;
+  cufftComplex* mf;
+  CK(cudaMalloc(&packed, std::max(fm.stage1, fm.slab) * sizeof(cufftComplex)));
   CK(cudaMalloc(&m, 3 * nM * sizeof(float)));
   CK(cudaMalloc(&h, 3 * nM * sizeof(float)));
-  CK(cudaMalloc(&r, std::max(nR, nK) * sizeof(float)));
+  CK(cudaMalloc(&r, nR * sizeof(float)));
   CK(cudaMalloc(&mf, 3 * fm.slab * sizeof(cufftComplex)));
-  CK(cudaMalloc(&kf, 6 * fm.slab * sizeof(cufftComplex)));
-  CK(cudaMalloc(&packed, maxPacked * sizeof(cufftComplex)));
-
-  // Kernel: real space on this rank's padded rows, transform, free.
-  CK(cudaMalloc(&k, 6 * nK * sizeof(float)));
-  k_fillK<<<blocks(nK), 256>>>(k, nK, static_cast<long>(fk.rowStart[cm.rank]) * pz * px,
-                               delta, pz, px, py - ny, pz - nz, px - nx);
-  for (int c = 0; c < 6; c++)
-    fk.forward(k + c * nK, kf + c * fk.slab, packed);
-  CK(cudaFree(k));
 
   long offset = static_cast<long>(fm.rowStart[cm.rank]) * nz * nx;
   k_fillM<<<blocks(nM), 256>>>(m, nM, offset);
@@ -341,8 +353,8 @@ int main(int argc, char** argv) {
   auto compare = [&](const std::vector<float>& got, const std::vector<float>& ref) {
     for (size_t i = 0; i < ref.size(); i++) {
       double d = std::fabs(static_cast<double>(got[i]) - ref[i]);
-      if (!(d <= maxDiff))  // also catches NaN
-        maxDiff = d;
+      if (!(d <= maxDiff))  // NaN becomes infinity, so it stays and fails
+        maxDiff = std::isnan(d) ? INFINITY : d;
       maxRef = std::fmax(maxRef, std::fabs(ref[i]));
     }
   };
@@ -383,7 +395,8 @@ int main(int argc, char** argv) {
       CK(cufftPlan3d(&pf, py, pz, px, CUFFT_R2C));
       CK(cufftPlan3d(&pb, py, pz, px, CUFFT_C2R));
       for (int c = 0; c < 3; c++) {
-        k_pad<<<blocks(nP), 256>>>(MP + c * nP, M + c * nAll, nP, nz, nx, pz, px);
+        long nRows = static_cast<long>(ny) * pz * px;  // the memset fills the other rows
+        k_pad<<<blocks(nRows), 256>>>(MP + c * nP, M + c * nAll, nRows, nz, nx, pz, px);
         // k_pad pads z and x; rows ny .. py-1 must be zero too
         CK(cudaMemset(MP + c * nP + static_cast<long>(ny) * pz * px, 0,
                       static_cast<long>(py - ny) * pz * px * sizeof(float)));
