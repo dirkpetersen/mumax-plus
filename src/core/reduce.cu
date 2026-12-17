@@ -1,3 +1,7 @@
+#include <thrust/execution_policy.h>
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/transform_reduce.h>
+
 #include <stdexcept>
 
 #include "cudaerror.hpp"
@@ -6,123 +10,94 @@
 #include "datatypes.hpp"
 #include "field.hpp"
 #include "gpubuffer.hpp"
+#include "gpumemorypool.hpp"
 #include "reduce.hpp"
 
-__global__ void k_maxAbsValue(real* result, CuField f) {
-  // Reduce to a block
-  __shared__ real sdata[BLOCKDIM];
-  int ncells = f.system.grid.ncells();
-  int tid = threadIdx.x;
-  real threadValue = 0.0;
-  for (int i = tid; i < ncells; i += BLOCKDIM) {
-    if (!f.cellInGeometry(i))
-      continue;
-    for (int c = 0; c < f.ncomp; c++) {
-      real value = abs(f.valueAt(i, c));
-      threadValue = value > threadValue ? value : threadValue;
-    }
-  }
-  sdata[tid] = threadValue;
-  __syncthreads();
+// Reductions over all cells with thrust: they use the whole GPU, the old kernels
+// used one block of 256 threads.
+namespace {
 
-  // Reduce the block
-  for (unsigned int s = BLOCKDIM / 2; s > 0; s >>= 1) {
-    if (tid < s)
-      if (sdata[tid + s] > sdata[tid])
-        sdata[tid] = sdata[tid + s];
-    __syncthreads();
+// Gives thrust its temporary storage from the mumax+ memory pool.
+struct PoolAllocator {
+  typedef char value_type;
+  char* allocate(std::ptrdiff_t n) {
+    return static_cast<char*>(memoryPool.allocate(static_cast<size_t>(n)));
   }
-  // TODO: check if loop unrolling makes sense here
+  void deallocate(char* p, size_t) {
+    void* ptr = p;
+    memoryPool.recycle(&ptr);
+  }
+};
 
-  // Set the result
-  if (tid == 0)
-    *result = sdata[0];
+template <typename CellValue, typename Op>
+real reduceCells(int ncells, CellValue cellValue, real init, Op op) {
+  PoolAllocator alloc;
+  return thrust::transform_reduce(thrust::cuda::par(alloc).on(getCudaStream()),
+                                  thrust::counting_iterator<int>(0),
+                                  thrust::counting_iterator<int>(ncells),
+                                  cellValue, init, op);
 }
+
+// fmax ignores NaN, as the old kernels did. thrust::maximum does not.
+struct Max {
+  __device__ real operator()(real a, real b) const { return fmax(a, b); }
+};
+
+// Own functor: thrust::plus is deprecated in CUDA 13.
+struct Sum {
+  __device__ real operator()(real a, real b) const { return a + b; }
+};
+
+struct MaxAbsValue {
+  CuField f;
+  __device__ real operator()(int i) const {
+    real result = 0;
+    if (f.cellInGeometry(i))
+      for (int c = 0; c < f.ncomp; c++)
+        result = fmax(result, abs(f.valueAt(i, c)));
+    return result;
+  }
+};
+
+struct VecNorm {
+  CuField f;
+  __device__ real operator()(int i) const {
+    return f.cellInGeometry(i) ? norm(f.vectorAt(i)) : real(0);
+  }
+};
+
+struct ComponentValue {
+  CuField f;
+  int comp;
+  __device__ real operator()(int i) const {
+    return f.cellInGeometry(i) ? f.valueAt(i, comp) : real(0);
+  }
+};
+
+struct DotProduct {
+  CuField f, g;
+  __device__ real operator()(int i) const {
+    real result = 0;
+    if (f.cellInGeometry(i))
+      for (int c = 0; c < f.ncomp; c++)
+        result += f.valueAt(i, c) * g.valueAt(i, c);
+    return result;
+  }
+};
+
+}  // namespace
 
 real maxAbsValue(const Field& f) {
-  GpuBuffer<real> d_result(1);
-  cudaLaunchReductionKernel(k_maxAbsValue, d_result.get(), f.cu());
-
-  // copy the result to the host and return
-  real result;
-  checkCudaError(cudaMemcpyAsync(&result, d_result.get(), 1 * sizeof(real),
-                                 cudaMemcpyDeviceToHost, getCudaStream()));
-  return result;
-}
-
-__global__ void k_maxVecNorm(real* result, CuField f) {
-  // Reduce to a block
-  __shared__ real sdata[BLOCKDIM];
-  int ncells = f.system.grid.ncells();
-  int tid = threadIdx.x;
-  real threadValue = 0.0;
-  for (int i = tid; i < ncells; i += BLOCKDIM) {
-    if (!f.cellInGeometry(i))
-      continue;
-
-    real3 cellVec = f.vectorAt(i);
-    real cellNorm = norm(cellVec);
-    if (cellNorm > threadValue)
-      threadValue = cellNorm;
-  }
-  sdata[tid] = threadValue;
-  __syncthreads();
-
-  // Reduce the block
-  for (unsigned int s = BLOCKDIM / 2; s > 0; s >>= 1) {
-    if (tid < s)
-      if (sdata[tid + s] > sdata[tid])
-        sdata[tid] = sdata[tid + s];
-    __syncthreads();
-  }
-  // TODO: check if loop unrolling makes sense here
-
-  // Set the result
-  if (tid == 0)
-    *result = sdata[0];
+  return reduceCells(f.grid().ncells(), MaxAbsValue{f.cu()}, real(0),
+                     Max());
 }
 
 real maxVecNorm(const Field& f) {
   if (f.ncomp() != 3) {
     throw std::runtime_error("the input field of maxVecNorm should have 3 components");
   }
-
-  GpuBuffer<real> d_result(1);
-  cudaLaunchReductionKernel(k_maxVecNorm, d_result.get(), f.cu());
-
-  // copy the result to the host and return
-  real result;
-  checkCudaError(cudaMemcpyAsync(&result, d_result.get(), 1 * sizeof(real),
-                                 cudaMemcpyDeviceToHost, getCudaStream()));
-  return result;
-}
-
-__global__ void k_average(real* result, CuField f, int comp, int cellsingeo) {
-  __shared__ real sdata[BLOCKDIM];
-  int tid = threadIdx.x;
-  int ncells = f.system.grid.ncells();
-
-  // Reduce to a block
-  real threadValue = 0.0;
-  for (int i = tid; i < ncells; i += BLOCKDIM) {
-    if (!f.cellInGeometry(i))
-      continue;
-    threadValue += f.valueAt(i, comp);
-  }
-  sdata[tid] = threadValue;
-  __syncthreads();
-
-  // Reduce the block
-  for (unsigned int s = BLOCKDIM / 2; s > 0; s >>= 1) {
-    if (tid < s)
-      sdata[tid] += sdata[tid + s];
-    __syncthreads();
-  }
-  // TODO: check if loop unrolling makes sense here
-
-  // Set the result
-  if (tid == 0)
-    *result = sdata[0] / cellsingeo;
+  return reduceCells(f.grid().ncells(), VecNorm{f.cu()}, real(0),
+                     Max());
 }
 
 real fieldComponentAverage(const Field& f, int comp) {
@@ -131,14 +106,10 @@ real fieldComponentAverage(const Field& f, int comp) {
                              std::to_string(comp) + " of a field which has only " +
                              std::to_string(f.ncomp()) + " components");
   }
-
-  real result;
   int cellsingeo = f.system()->cellsInGeo();
-  GpuBuffer<real> d_result(1);
-  cudaLaunchReductionKernel(k_average, d_result.get(), f.cu(), comp, cellsingeo);
-  checkCudaError(cudaMemcpyAsync(&result, d_result.get(), sizeof(real),
-                                 cudaMemcpyDeviceToHost, getCudaStream()));
-  return result;
+  return reduceCells(f.grid().ncells(), ComponentValue{f.cu(), comp}, real(0),
+                     Sum()) /
+         cellsingeo;
 }
 
 std::vector<real> fieldAverage(const Field& f) {
@@ -148,48 +119,14 @@ std::vector<real> fieldAverage(const Field& f) {
   return result;
 }
 
-__global__ void k_dotSum(real* result, CuField f, CuField g) {
-  __shared__ real sdata[BLOCKDIM];
-  int ncells = f.system.grid.ncells();
-  int tid = threadIdx.x;
-
-  real threadValue = 0.0;
-  for (int i = tid; i < ncells; i += BLOCKDIM) {
-    if (!f.cellInGeometry(i))
-      continue;
-    for (int c = 0; c < f.ncomp; c++)
-      threadValue += f.valueAt(i, c) * g.valueAt(i, c);
-  }
-
-  sdata[tid] = threadValue;
-  __syncthreads();
-
-  // Reduce the block
-  for (unsigned int s = BLOCKDIM / 2; s > 0; s >>= 1) {
-    if (tid < s)
-      sdata[tid] += sdata[tid + s];
-    __syncthreads();
-  }
-
-  // Set the result
-  if (tid == 0)
-    *result = sdata[0];
-}
-
 real dotSum(const Field& f, const Field& g) {
   if (f.system() != g.system())
     throw std::invalid_argument(
         "Can not take the dot sum of the two fields because they are not "
         "defined on the same system.");
 
-  GpuBuffer<real> d_result(1);
-  cudaLaunchReductionKernel(k_dotSum, d_result.get(), f.cu(), g.cu());
-
-  // copy the result to the host and return
-  real result;
-  checkCudaError(cudaMemcpyAsync(&result, d_result.get(), sizeof(real),
-                                 cudaMemcpyDeviceToHost, getCudaStream()));
-  return result;
+  return reduceCells(f.grid().ncells(), DotProduct{f.cu(), g.cu()}, real(0),
+                     Sum());
 }
 
 __global__ void k_idxInRegions(bool* result,
