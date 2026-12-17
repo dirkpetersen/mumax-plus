@@ -9,7 +9,7 @@ import sys
 
 import numpy as np
 
-from mumaxplus import Ferromagnet, Grid, World, _cpp
+from mumaxplus import Ferromagnet, Grid, StrayField, World, _cpp
 
 
 def random_m(shape, seed=1):
@@ -75,15 +75,44 @@ def case_evolve(distributed, pbc=False):
     }
 
 
+def case_demag(distributed, size=(20, 13, 3), pbc=False):
+    kwargs = {}
+    if pbc:
+        kwargs = dict(mastergrid=Grid((0, size[1], 0)), pbc_repetitions=(0, 2, 0))
+    world = World((2e-9, 2.5e-9, 1.5e-9), distributed=distributed, **kwargs)
+    nx, ny, nz = size
+    x, y = np.meshgrid(np.arange(nx), np.arange(ny))
+    geometry = np.broadcast_to((x - nx / 2) ** 2 + (y - ny / 2) ** 2 < (ny / 2) ** 2,
+                               (nz, ny, nx))
+    m = Ferromagnet(world, Grid(size), geometry=geometry)
+    m.msat = np.random.default_rng(3).uniform(5e5, 9e5, (1, nz, ny, nx))
+    m.magnetization = random_m((nz, ny, nx))
+    return {"h": m.demag_field(), "energy": np.array(m.demag_energy())}
+
+
+def case_dmi_callable(distributed):
+    world = World((1e-9, 1e-9, 1e-9), distributed=distributed)
+    m = magnet(world, (16, 15, 2))
+    m.msat = lambda x, y, z: 8e5 + 1e5 * np.sin(y * 3e8)
+    m.aex = 13e-12
+    m.dmi_tensor.set_interfacial_dmi(3e-3)
+    m.magnetization = lambda x, y, z: (np.cos(y * 4e8), np.sin(y * 4e8), 0.3 + x * 1e7)
+    return {
+        "msat": m.msat.eval(),
+        "m": m.magnetization(),
+        "dmi": m.dmi_field(),
+        "exchange": m.exchange_field(),
+    }
+
+
 def refusal(what):
     """Do one thing that a distributed world refuses; return the error message."""
     world = World((1e-9, 1e-9, 1e-9), distributed=True)
     try:
         if what == "few_rows":
             magnet(world, (8, 2 * _cpp.mpi_size() - 1, 1))
-        elif what == "demag":
-            magnet(world, (8, 8, 1)).enable_demag = True
-            world.timesolver.steps(1)
+        elif what == "stray_field_on_grid":
+            StrayField(magnet(world, (8, 8, 1)), Grid((8, 8, 1), origin=(20, 0, 0)))
         elif what == "two_magnets":
             magnet(world, (8, 8, 1), name="a")
             Ferromagnet(world, Grid((8, 8, 1), origin=(20, 0, 0)), name="b")
@@ -98,7 +127,7 @@ def refusal(what):
 
 
 def case_refusals(distributed):
-    whats = ["few_rows", "demag", "two_magnets", "set_pbc", "elastodynamics"]
+    whats = ["few_rows", "stray_field_on_grid", "two_magnets", "set_pbc", "elastodynamics"]
     return {w: np.array(refusal(w) if distributed else "") for w in whats}
 
 
@@ -108,6 +137,10 @@ CASES = {
     "evolve": case_evolve,
     "evolve_pbc": lambda d: case_evolve(d, pbc=True),
     "refusals": case_refusals,
+    "demag": case_demag,
+    "demag_pbc": lambda d: case_demag(d, size=(16, 12, 1), pbc=True),
+    "demag_thin": lambda d: case_demag(d, size=(64, 48, 1)),
+    "dmi_callable": case_dmi_callable,
 }
 
 

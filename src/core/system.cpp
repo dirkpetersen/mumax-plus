@@ -75,7 +75,8 @@ void System::splitRows() {
   haloHi_ = (r < P - 1 || periodic) ? HALO : 0;
   ownedStart_ = y0;
   int nyLocal = haloLo_ + owned + haloHi_;
-  grid_ = Grid(int3{n.x, nyLocal, n.z}, globalGrid_.origin() + int3{0, y0 - haloLo_, 0});
+  grid_ =
+      Grid(int3{n.x, nyLocal, n.z}, globalGrid_.origin() + int3{0, y0 - haloLo_, 0});
   if (geometry_.size() != 0) {
     std::vector<bool> g = geometry_.getData();  // packed: copy to plain bools
     std::unique_ptr<bool[]> global(new bool[g.size()]), local(new bool[grid_.ncells()]);
@@ -138,7 +139,8 @@ real3 System::origin() const {
 real3 System::center() const {
   int3 size = globalGrid_.size();
   real3 corner1 = origin();
-  real3 corner2 = cellPosition(globalGrid_.origin() - grid_.origin() + size - int3{1, 1, 1});
+  real3 corner2 =
+      cellPosition(globalGrid_.origin() - grid_.origin() + size - int3{1, 1, 1});
   return (corner2 + corner1) / 2;
 }
 

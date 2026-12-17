@@ -17,7 +17,7 @@ from mumaxplus import _cpp
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "mpi"))
 import dist_case  # noqa: E402
 
-pytestmark = pytest.mark.skipif(
+needs_mpirun = pytest.mark.skipif(
     not _cpp.MPI or shutil.which("mpirun") is None,
     reason="needs a build with MUMAXPLUS_MPI=1 and mpirun",
 )
@@ -39,10 +39,14 @@ def run_split(case, nproc, tmp_path):
 
 # values that must be bitwise equal; the rest are sums in a different order
 EXACT = {"m", "grid", "h", "geometry", "regions", "time", "timestep"}
+EXACT |= {"msat", "dmi", "exchange"}
 
 
+@needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3])
-@pytest.mark.parametrize("case", ["roundtrip", "exchange", "evolve", "evolve_pbc"])
+@pytest.mark.parametrize(
+    "case", ["roundtrip", "exchange", "evolve", "evolve_pbc", "dmi_callable"]
+)
 def test_split_equals_single(case, nproc, tmp_path):
     split = run_split(case, nproc, tmp_path)
     single = dist_case.run(case, False)
@@ -53,10 +57,23 @@ def test_split_equals_single(case, nproc, tmp_path):
             assert np.allclose(split[key], wanted, rtol=1e-5, atol=0), key
 
 
+@needs_mpirun
+@pytest.mark.parametrize("nproc", [2, 3, 5])
+@pytest.mark.parametrize("case", ["demag", "demag_pbc", "demag_thin"])
+def test_demag_split_equals_single(case, nproc, tmp_path):
+    # another FFT: equal up to rounding, relative to the largest value
+    split = run_split(case, nproc, tmp_path)
+    single = dist_case.run(case, False)
+    for key, wanted in single.items():
+        error = np.max(np.abs(split[key] - wanted)) / np.max(np.abs(wanted))
+        assert error < 2e-6, (key, error)
+
+
+@needs_mpirun
 def test_refusals(tmp_path):
     messages = run_split("refusals", 2, tmp_path)
     assert "rows (y) per MPI rank" in str(messages["few_rows"])
-    assert "enable_demag = False" in str(messages["demag"])
+    assert "only the demag field" in str(messages["stray_field_on_grid"])
     assert "one ferromagnet only" in str(messages["two_magnets"])
     assert "periodic boundaries must be given" in str(messages["set_pbc"])
     assert "Elastodynamics is not supported" in str(messages["elastodynamics"])

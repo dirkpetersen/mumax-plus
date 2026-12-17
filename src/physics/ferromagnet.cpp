@@ -49,8 +49,7 @@ Ferromagnet::Ferromagnet(std::shared_ptr<System> system_ptr,
       jcur(system(), {0, 0, 0}, name + ":jcur", "A/m2"),
       biasMagneticField(system(), {0, 0, 0}, name + ":bias_magnetic_field", "T"),
       dmiTensor(system()),
-      // off in a distributed world: not supported there yet (StrayField::eval)
-      enableDemag(!system()->isSplit()),
+      enableDemag(true),
       enableOpenBC(false),
       enableZhangLiTorque(true),
       enableSlonczewskiTorque(true),
@@ -92,7 +91,10 @@ Ferromagnet::Ferromagnet(MumaxWorld* world,
                          std::string name,
                          GpuBuffer<bool> geometry,
                          GpuBuffer<unsigned int> regions)
-    : Ferromagnet(std::make_shared<System>(world, grid, geometry, regions,
+    : Ferromagnet(std::make_shared<System>(world,
+                                           grid,
+                                           geometry,
+                                           regions,
                                            world->distributed()),
                   name) {}
 

@@ -10,6 +10,7 @@
 #include "ncafm.hpp"
 #include "parameter.hpp"
 #include "strayfieldbrute.hpp"
+#include "strayfielddist.hpp"
 #include "strayfieldfft.hpp"
 #include "system.hpp"
 #include "world.hpp"
@@ -21,6 +22,10 @@ std::unique_ptr<StrayFieldExecutor> StrayFieldExecutor::create(
     int order,
     double eps,
     double switchingradius) {
+  // a split magnet has its own executor, whatever the method
+  if (system->isSplit() || magnet->system()->isSplit())
+    return std::make_unique<StrayFieldDistExecutor>(magnet, system, order, eps,
+                                                    switchingradius);
   switch (method) {
     case StrayFieldExecutor::METHOD_AUTO:
       // TODO: make smart choice (dependent on the
@@ -122,10 +127,6 @@ Field StrayField::eval() const {
   if (assuredZero()) {
     return Field(system(), ncomp(), 0.0);
   }
-  if (magnet_->system()->isSplit())
-    throw std::runtime_error(
-        "The stray field (demag) is not supported in a distributed world yet: set "
-        "enable_demag = False");
   return executor_->exec();
 }
 

@@ -84,6 +84,8 @@ add_library(physics STATIC
     strayfieldbrute.hpp
     strayfieldfft.cu
     strayfieldfft.hpp
+    strayfielddist.cu
+    strayfielddist.hpp
     strayfieldkernel.cu
     strayfieldkernel.hpp
     stt.cu

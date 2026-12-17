@@ -124,7 +124,9 @@ PoissonSystem::PoissonSystem(const Ferromagnet* magnet) : magnet_(magnet), solve
 
 void PoissonSystem::init() {
   if (magnet_->system()->isSplit())
-    throw std::runtime_error("The Poisson solver (conductivity) is not supported in a distributed world yet");
+    throw std::runtime_error(
+        "The Poisson solver (conductivity) is not supported in a distributed world "
+        "yet");
   solver_.setSystem(construct());
 }
 

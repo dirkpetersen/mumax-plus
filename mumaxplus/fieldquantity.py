@@ -111,7 +111,7 @@ class FieldQuantity:
         # TODO: it might make more sense to put this somewhere else
         nx, ny, nz = self.grid.size
         cellsize = self._impl.system.cellsize
-        origin = self._impl.system.cell_position((0, 0, 0))
+        origin = self._impl.system.origin  # of the whole grid, also when split
 
         mgrid_idx = _np.flip(_np.mgrid[0:nz, 0:ny, 0:nx], axis=0)
 

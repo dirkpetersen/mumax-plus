@@ -149,7 +149,8 @@ void exchangeHalo(const Field& f) {
   int up = hi > 0 ? (r + 1) % P : MPI_PROC_NULL;
   int down = lo > 0 ? (r - 1 + P) % P : MPI_PROC_NULL;
   size_t width = sizeof(real) * n.x * HALO, pitch = sizeof(real) * n.x * n.y;
-  std::vector<real> sendBuf(static_cast<size_t>(n.x) * HALO * n.z), recvBuf(sendBuf.size());
+  std::vector<real> sendBuf(static_cast<size_t>(n.x) * HALO * n.z),
+      recvBuf(sendBuf.size());
   int count = static_cast<int>(sendBuf.size());
   // shortcut: staged through the host; CUDA-aware MPI can send device rows
   // directly, upgrade when the halo time matters on a multi-GPU node.
@@ -158,8 +159,8 @@ void exchangeHalo(const Field& f) {
     real* d = f.device_ptr(c);
     // top owned rows go up, into the low halo of the next rank
     if (up != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(sendBuf.data(), width, rows(d, lo + owned - HALO), pitch,
-                                  width, n.z, cudaMemcpyDeviceToHost));
+      checkCudaError(cudaMemcpy2D(sendBuf.data(), width, rows(d, lo + owned - HALO),
+                                  pitch, width, n.z, cudaMemcpyDeviceToHost));
     check(MPI_Sendrecv(sendBuf.data(), count, MPI_REAL_T, up, 0, recvBuf.data(), count,
                        MPI_REAL_T, down, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
     if (down != MPI_PROC_NULL)
@@ -169,11 +170,11 @@ void exchangeHalo(const Field& f) {
     if (down != MPI_PROC_NULL)
       checkCudaError(cudaMemcpy2D(sendBuf.data(), width, rows(d, lo), pitch, width, n.z,
                                   cudaMemcpyDeviceToHost));
-    check(MPI_Sendrecv(sendBuf.data(), count, MPI_REAL_T, down, 1, recvBuf.data(), count,
-                       MPI_REAL_T, up, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
+    check(MPI_Sendrecv(sendBuf.data(), count, MPI_REAL_T, down, 1, recvBuf.data(),
+                       count, MPI_REAL_T, up, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
     if (up != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(rows(d, lo + owned), pitch, recvBuf.data(), width, width,
-                                  n.z, cudaMemcpyHostToDevice));
+      checkCudaError(cudaMemcpy2D(rows(d, lo + owned), pitch, recvBuf.data(), width,
+                                  width, n.z, cudaMemcpyHostToDevice));
   }
 }
 
@@ -198,8 +199,8 @@ void gatherRows(const void* local,
   // shortcut: every rank gets the whole array (bitwise OR of disjoint rows);
   // write per-rank files when the global array no longer fits in host memory.
   for (size_t p = 0; p < static_cast<size_t>(ncomp) * n.z; p++)
-    check(MPI_Allreduce(MPI_IN_PLACE, dst + p * plane, static_cast<int>(plane), MPI_BYTE,
-                        MPI_BOR, MPI_COMM_WORLD));
+    check(MPI_Allreduce(MPI_IN_PLACE, dst + p * plane, static_cast<int>(plane),
+                        MPI_BYTE, MPI_BOR, MPI_COMM_WORLD));
 }
 
 #endif

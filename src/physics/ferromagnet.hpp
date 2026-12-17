@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "dist.hpp"
 #include "dmitensor.hpp"
 #include "field.hpp"
 #include "gpubuffer.hpp"
@@ -48,7 +49,9 @@ class Ferromagnet : public Magnet {
   int getThermalSeed() const { return thermalSeed; }
   void setThermalSeed(int value) {
     thermalSeed = value;
-    curandSetPseudoRandomGeneratorSeed(randomGenerator, thermalSeed);
+    // other noise on each rank of a split magnet
+    curandSetPseudoRandomGeneratorSeed(
+        randomGenerator, thermalSeed + (system()->isSplit() ? distRank() : 0));
   }
   void resetNoiseGenerator();
 

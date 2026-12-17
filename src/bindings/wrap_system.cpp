@@ -38,7 +38,8 @@ py::array_t<T> get_data(const System* system, Getter getter, T default_value) {
     data = new T[ncells];
     int nyLocal = system->grid().size().y;
     gatherRows(local.get(), data, sizeof(T), 1, grid.size(), system->ownedStart(),
-               system->haloLo(), nyLocal - system->haloLo() - system->haloHi(), nyLocal);
+               system->haloLo(), nyLocal - system->haloLo() - system->haloHi(),
+               nyLocal);
   } else {
     data = system_data.getHostCopy();
   }

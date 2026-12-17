@@ -85,6 +85,9 @@ FP_PRECISION = {1: "SINGLE", 2: "DOUBLE"}.get(
     _cpp.FP_PRECISION, "UNKNOWN"
 )  # Use _cpp value, as that is certainly the correct one
 
+mpi_rank = _cpp.mpi_rank  # rank of this process in a distributed run (0 if not)
+mpi_size = _cpp.mpi_size  # number of processes in a distributed run (1 if not)
+
 __all__ = [
     "_cpp",
     "Altermagnet",
@@ -107,5 +110,7 @@ __all__ = [
     "PoissonSystem",
     "util",
     "FP_PRECISION",
+    "mpi_rank",
+    "mpi_size",
 ]
 __version__ = "1.2.2"

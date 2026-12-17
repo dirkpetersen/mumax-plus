@@ -17,7 +17,8 @@ Window::Window(MumaxWorld& world)
 
 void Window::move(int dir, int axis, int comp) {
   if (world_.distributed())
-    throw std::runtime_error("A moving window is not supported in a distributed world yet");
+    throw std::runtime_error(
+        "A moving window is not supported in a distributed world yet");
   real3 cs = world_.cellsize();
   // Multiply dir by -1 because the field is moved to dir iff the window is
   // moved to -dir

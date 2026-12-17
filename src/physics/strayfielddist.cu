@@ -1,0 +1,444 @@
+#include <stdexcept>
+
+#include "field.hpp"
+#include "magnet.hpp"
+#include "strayfielddist.hpp"
+#include "strayfieldkernel.hpp"
+#include "system.hpp"
+
+#ifndef MUMAX_MPI
+
+struct StrayFieldDistExecutor::Impl {};
+
+StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
+                                               std::shared_ptr<const System> system,
+                                               int order,
+                                               double eps,
+                                               double switchingradius)
+    : StrayFieldExecutor(magnet, system),
+      order_(order),
+      eps_(eps),
+      switchingradius_(switchingradius) {
+  throw std::runtime_error("mumax+ was built without MPI");
+}
+
+StrayFieldDistExecutor::~StrayFieldDistExecutor() {}
+
+Field StrayFieldDistExecutor::exec() const {
+  throw std::runtime_error("mumax+ was built without MPI");
+}
+
+#else
+
+#include <cufft.h>
+#include <mpi.h>
+
+#include <algorithm>
+#include <climits>
+#include <string>
+#include <vector>
+
+#include "constants.hpp"
+#include "cudaerror.hpp"
+#include "cudalaunch.hpp"
+#include "dist.hpp"
+#include "ferromagnet.hpp"
+#include "gpubuffer.hpp"
+#include "parameter.hpp"
+#include "variable.hpp"
+#include "world.hpp"
+
+namespace {
+
+#if FP_PRECISION == SINGLE
+const cufftType R2C = CUFFT_R2C, C2R = CUFFT_C2R, C2C = CUFFT_C2C;
+const auto execR2C = cufftExecR2C;
+const auto execC2R = cufftExecC2R;
+const auto execC2C = cufftExecC2C;
+#define MPI_REAL_T MPI_FLOAT
+#else
+const cufftType R2C = CUFFT_D2Z, C2R = CUFFT_Z2D, C2C = CUFFT_Z2Z;
+const auto execR2C = cufftExecD2Z;
+const auto execC2R = cufftExecZ2D;
+const auto execC2C = cufftExecZ2Z;
+#define MPI_REAL_T MPI_DOUBLE
+#endif
+
+void checkCufft(cufftResult result) {
+  if (result != CUFFT_SUCCESS)
+    throw std::runtime_error("cufft error " + std::to_string(result) +
+                             " in the distributed demag");
+}
+
+void checkMpi(int code) {
+  if (code != MPI_SUCCESS)
+    throw std::runtime_error("MPI error " + std::to_string(code) +
+                             " in the distributed demag");
+}
+
+int ceilBlocks(long n) {
+  return std::max(1, static_cast<int>((n + 255) / 256));
+}
+
+// msat * m of the owned rows of a split Field [z][nyLocal][x] -> FFT buffer
+// [nyl][pz][px], zero padded in z and x (and zero outside the geometry).
+__global__ void k_padSplit(real* out,
+                           CuField m,
+                           CuParameter msat,
+                           int comp,
+                           long n,
+                           int haloLo,
+                           int pz,
+                           int px) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i >= n)
+    return;
+  int3 size = m.system.grid.size();
+  int x = i % px;
+  int z = (i / px) % pz;
+  int yl = i / (static_cast<long>(px) * pz);
+  real value = 0;
+  if (z < size.z && x < size.x) {
+    int idx = (z * size.y + haloLo + yl) * size.x + x;
+    if (m.cellInGeometry(idx))
+      value = msat.valueAt(idx) * m.valueAt(idx, comp);
+  }
+  out[i] = value;
+}
+
+// FFT buffer [nyl][pz][px] -> owned rows of a split Field, from the last cells
+// of the padded grid, scaled; zero outside the geometry.
+__global__ void k_unpadSplit(CuField h,
+                             const real* in,
+                             int comp,
+                             long n,
+                             int haloLo,
+                             int nOwned,
+                             int pz,
+                             int px,
+                             real scale) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i >= n)
+    return;
+  int3 size = h.system.grid.size();
+  int x = i % size.x;
+  int yl = (i / size.x) % nOwned;
+  int z = i / (static_cast<long>(size.x) * nOwned);
+  int idx = (z * size.y + haloLo + yl) * size.x + x;
+  real value =
+      scale *
+      in[(static_cast<long>(yl) * pz + (pz - size.z + z)) * px + (px - size.x + x)];
+  h.setValueInCell(idx, comp, h.cellInGeometry(idx) ? value : real(0));
+}
+
+// rows of a kernel component [pz][rows][px] (Field layout) -> [rows][pz][px]
+__global__ void k_kernelRows(real* out,
+                             const real* in,
+                             long n,
+                             int rows,
+                             int pz,
+                             int px) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i >= n)
+    return;
+  int x = i % px;
+  int z = (i / px) % pz;
+  long y = i / (static_cast<long>(px) * pz);
+  out[i] = in[(static_cast<long>(z) * rows + y) * px + x];
+}
+
+// h = K m for the 3 components, K symmetric in the order xx, yy, zz, xy, xz, yz.
+__global__ void k_applyKernel(complex* hm, const complex* k, long n) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i >= n)
+    return;
+  const int sym[3][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
+  complex mm[3] = {hm[i], hm[n + i], hm[2 * n + i]};  // read all first: in place
+  for (int a = 0; a < 3; a++) {
+    complex s = {0, 0};
+    for (int b = 0; b < 3; b++) {
+      complex kk = k[sym[a][b] * n + i];
+      s.x += kk.x * mm[b].x - kk.y * mm[b].y;
+      s.y += kk.x * mm[b].y + kk.y * mm[b].x;
+    }
+    hm[a * n + i] = s;
+  }
+}
+
+std::vector<int> rowCounts(int n, int P) {
+  std::vector<int> count(P);
+  for (int r = 0; r < P; r++)
+    count[r] = splitCount(n, P, r);
+  return count;
+}
+
+// Distributed 3D FFT of a padded grid split along y (from
+// prototypes/distdemag/distfft.cuh): local 2D R2C FFTs over (z, x) per row,
+// an all-to-all to slabs of complex x columns, then 1D FFTs along y.
+class DistFFT {
+ public:
+  int P, rank, py, pz, px, pxc;
+  std::vector<int> rowStart, rowCount;  // input rows per rank
+  std::vector<int> outStart, outCount;  // output rows per rank
+  std::vector<int> xcStart, xcCount;    // complex x columns per rank
+  int nyl, nylOut, nxs;                 // own input rows, output rows, columns
+  long stage1;                          // complex values in [max rows][pz][pxc]
+  long slab;                            // complex values in [py][pz][nxs]
+
+  DistFFT(std::vector<int> inRows, std::vector<int> outRows, int py_, int pz_, int px_)
+      : P(distSize()),
+        rank(distRank()),
+        py(py_),
+        pz(pz_),
+        px(px_),
+        pxc(px_ / 2 + 1),
+        rowCount(inRows),
+        outCount(outRows) {
+    for (int r = 0, a = 0, b = 0; r < P; a += rowCount[r], b += outCount[r], r++) {
+      rowStart.push_back(a);
+      outStart.push_back(b);
+      xcStart.push_back(splitStart(pxc, P, r));
+      xcCount.push_back(splitCount(pxc, P, r));
+    }
+    nyl = rowCount[rank];
+    nylOut = outCount[rank];
+    nxs = xcCount[rank];
+    stage1 = static_cast<long>(std::max(nyl, nylOut)) * pz * pxc;
+    slab = static_cast<long>(py) * pz * nxs;
+    // no plans for a batch of 0: cuFFT rejects it
+    int n2[2] = {pz, px}, n1[1] = {px};
+    int dim = pz > 1 ? 2 : 1;
+    int* nn = pz > 1 ? n2 : n1;
+    if (nyl > 0)
+      checkCufft(cufftPlanMany(&plan1F, dim, nn, nullptr, 1, pz * px, nullptr, 1,
+                               pz * pxc, R2C, nyl));
+    if (nylOut > 0)  // the kernel transform needs no backward plan
+      checkCufft(cufftPlanMany(&plan1B, dim, nn, nullptr, 1, pz * pxc, nullptr, 1,
+                               pz * px, C2R, nylOut));
+    if (hasPlanY()) {
+      int ny[1] = {py};
+      int stride = pz * nxs;
+      checkCufft(
+          cufftPlanMany(&planY, 1, ny, ny, stride, 1, ny, stride, 1, C2C, stride));
+    }
+    c1 = GpuBuffer<complex>(static_cast<size_t>(stage1));
+    long maxBuf = std::max(stage1, slab);
+    hostSend.resize(maxBuf);
+    hostRecv.resize(maxBuf);
+  }
+
+  ~DistFFT() {
+    // the same conditions as at creation: a plan handle of 0 can be valid
+    if (nyl > 0)
+      cufftDestroy(plan1F);
+    if (nylOut > 0)
+      cufftDestroy(plan1B);
+    if (hasPlanY())
+      cufftDestroy(planY);
+  }
+
+  DistFFT(const DistFFT&) = delete;
+  DistFFT& operator=(const DistFFT&) = delete;
+
+  // real [nyl][pz][px] (padded in z and x) -> complex [py][pz][nxs].
+  void forward(real* in, complex* out, complex* packed) {
+    if (nyl > 0)
+      checkCufft(execR2C(plan1F, in, c1.get()));
+    // block for rank s: [nyl][pz][xc of s]
+    std::vector<long> sc(P), sd(P), rc(P), rd(P);
+    long pos = 0;
+    for (int s = 0; s < P; s++) {
+      sc[s] = static_cast<long>(nyl) * pz * xcCount[s];
+      sd[s] = pos;
+      if (sc[s] > 0)
+        checkCudaError(cudaMemcpy2D(
+            packed + pos, xcCount[s] * sizeof(complex), c1.get() + xcStart[s],
+            pxc * sizeof(complex), xcCount[s] * sizeof(complex),
+            static_cast<size_t>(nyl) * pz, cudaMemcpyDeviceToDevice));
+      pos += sc[s];
+    }
+    // from rank q: [rows of q][pz][nxs], in row order -> first rows of out
+    long rpos = 0;
+    for (int q = 0; q < P; q++) {
+      rc[q] = static_cast<long>(rowCount[q]) * pz * nxs;
+      rd[q] = rpos;
+      rpos += rc[q];
+    }
+    alltoallv(packed, pos, sc, sd, out, rpos, rc, rd);
+    if (slab > rpos)  // y padding
+      checkCudaError(cudaMemset(out + rpos, 0, (slab - rpos) * sizeof(complex)));
+    if (hasPlanY())
+      checkCufft(execC2C(planY, out, out, CUFFT_FORWARD));
+  }
+
+  // complex [py][pz][nxs] -> real [nylOut][pz][px], unscaled. `in` is
+  // overwritten. Rank q gets rows oy + outStart[q] ... of the result.
+  void backward(complex* in, real* out, complex* packed, int oy) {
+    if (hasPlanY())
+      checkCufft(execC2C(planY, in, in, CUFFT_INVERSE));
+    std::vector<long> sc(P), sd(P), rc(P), rd(P);
+    long rpos = 0;
+    for (int q = 0; q < P; q++) {
+      sc[q] = static_cast<long>(outCount[q]) * pz * nxs;
+      sd[q] = static_cast<long>(oy + outStart[q]) * pz * nxs;
+    }
+    for (int s = 0; s < P; s++) {
+      rc[s] = static_cast<long>(nylOut) * pz * xcCount[s];
+      rd[s] = rpos;
+      rpos += rc[s];
+    }
+    alltoallv(in, slab, sc, sd, packed, rpos, rc, rd);
+    for (int s = 0; s < P; s++)
+      if (rc[s] > 0)
+        checkCudaError(
+            cudaMemcpy2D(c1.get() + xcStart[s], pxc * sizeof(complex), packed + rd[s],
+                         xcCount[s] * sizeof(complex), xcCount[s] * sizeof(complex),
+                         static_cast<size_t>(nylOut) * pz, cudaMemcpyDeviceToDevice));
+    if (nylOut > 0)
+      checkCufft(execC2R(plan1B, c1.get(), out));
+  }
+
+ private:
+  bool hasPlanY() const { return py > 1 && nxs > 0; }
+
+  // All-to-all of complex values with counts and displacements per rank.
+  void alltoallv(const complex* dSend,
+                 long nSend,
+                 const std::vector<long>& sc,
+                 const std::vector<long>& sd,
+                 complex* dRecv,
+                 long nRecv,
+                 const std::vector<long>& rc,
+                 const std::vector<long>& rd) {
+    std::vector<int> isc, isd, irc, ird;
+    for (int r = 0; r < P; r++) {
+      for (long v : {sc[r], sd[r], rc[r], rd[r]})
+        if (2 * v > INT_MAX)  // shortcut: int MPI counts, use MPI_Alltoallv_c above
+          throw std::runtime_error(  // 2^30 complex values per rank pair
+              "distributed demag: too many values for one MPI message");
+      isc.push_back(2 * sc[r]);
+      isd.push_back(2 * sd[r]);
+      irc.push_back(2 * rc[r]);
+      ird.push_back(2 * rd[r]);
+    }
+    // shortcut: staged through the host; CUDA-aware MPI can send device
+    // buffers directly, upgrade on a multi-GPU node.
+    if (nSend > 0)
+      checkCudaError(cudaMemcpy(hostSend.data(), dSend, nSend * sizeof(complex),
+                                cudaMemcpyDeviceToHost));
+    checkMpi(MPI_Alltoallv(hostSend.data(), isc.data(), isd.data(), MPI_REAL_T,
+                           hostRecv.data(), irc.data(), ird.data(), MPI_REAL_T,
+                           MPI_COMM_WORLD));
+    if (nRecv > 0)
+      checkCudaError(cudaMemcpy(dRecv, hostRecv.data(), nRecv * sizeof(complex),
+                                cudaMemcpyHostToDevice));
+  }
+
+  cufftHandle plan1F = 0, plan1B = 0, planY = 0;
+  GpuBuffer<complex> c1;
+  std::vector<complex> hostSend, hostRecv;
+};
+
+}  // namespace
+
+struct StrayFieldDistExecutor::Impl {
+  int3 size;  // of the magnet
+  int py, pz, px;
+  Grid kernelGrid{int3{0, 0, 0}};
+  std::unique_ptr<DistFFT> fft;
+  GpuBuffer<complex> kfft;  // 6 kernel components, [py][pz][nxs] each
+  bool kernelDone = false;
+};
+
+StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
+                                               std::shared_ptr<const System> system,
+                                               int order,
+                                               double eps,
+                                               double switchingradius)
+    : StrayFieldExecutor(magnet, system),
+      impl_(new Impl),
+      order_(order),
+      eps_(eps),
+      switchingradius_(switchingradius) {
+  if (magnet->system() != system || !magnet->asFM())
+    throw std::runtime_error(
+        "In a distributed world, only the demag field of a ferromagnet is supported");
+  Grid grid = system->globalGrid();
+  impl_->size = grid.size();
+  impl_->kernelGrid = StrayFieldKernel::kernelGrid(grid, grid);
+  int3 p = impl_->kernelGrid.size();
+  impl_->px = p.x;
+  impl_->py = p.y;
+  impl_->pz = p.z;
+  // magnet rows: the same split as the System
+  std::vector<int> rows = rowCounts(impl_->size.y, distSize());
+  impl_->fft.reset(new DistFFT(rows, rows, p.y, p.z, p.x));
+}
+
+StrayFieldDistExecutor::~StrayFieldDistExecutor() {}
+
+const StrayFieldKernel& StrayFieldDistExecutor::kernel() const {
+  throw std::runtime_error(
+      "The demag kernel is not available in a distributed world: each rank holds "
+      "only its own rows");
+}
+
+Field StrayFieldDistExecutor::exec() const {
+  Impl& d = *impl_;
+  DistFFT& fft = *d.fft;
+  long nPad = static_cast<long>(fft.nyl) * d.pz * d.px;
+  if (!d.kernelDone) {
+    // this rank's rows of the kernel, computed on a sub-grid (the kernel only
+    // depends on the absolute coordinates), then transformed
+    DistFFT fk(rowCounts(d.py, fft.P), std::vector<int>(fft.P, 0), d.py, d.pz, d.px);
+    long nK = static_cast<long>(fk.nyl) * d.pz * d.px;
+    GpuBuffer<real> r(static_cast<size_t>(std::max(1L, nK)));
+    GpuBuffer<complex> packed(static_cast<size_t>(std::max(fk.stage1, fk.slab)));
+    d.kfft = GpuBuffer<complex>(static_cast<size_t>(6 * fk.slab));
+    std::unique_ptr<StrayFieldKernel> part;
+    if (fk.nyl > 0)
+      part.reset(new StrayFieldKernel(
+          Grid(int3{d.px, fk.nyl, d.pz},
+               d.kernelGrid.origin() + int3{0, fk.rowStart[fk.rank], 0}),
+          magnet_->world(), order_, eps_, switchingradius_));
+    for (int c = 0; c < 6; c++) {
+      if (fk.nyl > 0)
+        cudaLaunch(static_cast<int>(nK), k_kernelRows, r.get(),
+                   static_cast<const real*>(part->field().device_ptr(c)), nK, fk.nyl,
+                   d.pz, d.px);
+      fk.forward(r.get(), d.kfft.get() + c * fk.slab, packed.get());
+    }
+    d.kernelDone = true;
+  }
+
+  const Ferromagnet* mag = magnet_->asFM();
+  const System& s = *system_;
+  int nOwned = s.grid().size().y - s.haloLo() - s.haloHi();
+  GpuBuffer<real> r(static_cast<size_t>(std::max(1L, nPad)));
+  GpuBuffer<complex> packed(static_cast<size_t>(std::max(fft.stage1, fft.slab)));
+  GpuBuffer<complex> mf(static_cast<size_t>(3 * fft.slab));
+  CuField m = mag->magnetization()->field().cu();
+  CuParameter msat = mag->msat.cu();
+  for (int c = 0; c < 3; c++) {
+    cudaLaunch(static_cast<int>(nPad), k_padSplit, r.get(), m, msat, c, nPad,
+               s.haloLo(), d.pz, d.px);
+    fft.forward(r.get(), mf.get() + c * fft.slab, packed.get());
+  }
+  if (fft.slab > 0)
+    cudaLaunch(static_cast<int>(fft.slab), k_applyKernel, mf.get(),
+               static_cast<const complex*>(d.kfft.get()), fft.slab);
+
+  // the prefactor of StrayFieldFFTExecutor, with the 1/N of the inverse FFT
+  real scale = -MU0 / (static_cast<real>(d.px) * d.py * d.pz);
+  Field h(system_, 3, 0.0);
+  long nH = static_cast<long>(nOwned) * d.size.z * d.size.x;
+  for (int c = 0; c < 3; c++) {
+    fft.backward(mf.get() + c * fft.slab, r.get(), packed.get(), d.py - d.size.y);
+    cudaLaunch(static_cast<int>(nH), k_unpadSplit, h.cu(),
+               static_cast<const real*>(r.get()), c, nH, s.haloLo(), nOwned, d.pz, d.px,
+               scale);
+  }
+  return h;
+}
+
+#endif

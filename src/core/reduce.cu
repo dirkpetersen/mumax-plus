@@ -96,8 +96,8 @@ static real overRanks(const Field& f, real value, bool max) {
 }
 
 real maxAbsValue(const Field& f) {
-  return overRanks(f, reduceCells(f.grid().ncells(), MaxAbsValue{f.cu()}, real(0), Max()),
-                   true);
+  return overRanks(
+      f, reduceCells(f.grid().ncells(), MaxAbsValue{f.cu()}, real(0), Max()), true);
 }
 
 real maxVecNorm(const Field& f) {
@@ -136,7 +136,8 @@ real dotSum(const Field& f, const Field& g) {
         "defined on the same system.");
 
   return overRanks(
-      f, reduceCells(f.grid().ncells(), DotProduct{f.cu(), g.cu()}, real(0), Sum()), false);
+      f, reduceCells(f.grid().ncells(), DotProduct{f.cu(), g.cu()}, real(0), Sum()),
+      false);
 }
 
 __global__ void k_idxInRegions(bool* result,
