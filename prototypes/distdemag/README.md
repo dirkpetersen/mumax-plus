@@ -25,7 +25,8 @@ Checks:
 - `delta`: K is a shifted identity, so h must equal m. Every rank checks its
   own rows. Works for grids larger than one GPU.
 
-Build and run (CUDA and MPI from the pixi environment):
+Build and run (CUDA and MPI from the pixi environment; add `-DFP64` for double
+precision, the delta error is then about 1e-15):
 
 ```bash
 nvcc -O2 -std=c++17 -arch=native -I$CONDA_PREFIX/include distconv.cu -o distconv \
@@ -37,5 +38,4 @@ mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 Known limits:
 
 - The all-to-all goes through host memory. Use CUDA-aware MPI or NCCL for speed.
-- Single precision only.
 - MPI counts are int: the program stops above 2^30 complex values per message.
