@@ -3,11 +3,14 @@
 // y origin shifted by the first row of the rank) must give exactly the rows
 // of the full kernel. Links the static libraries of a mumax-plus build.
 //
-// usage: kernelrows nx ny nz ranks [dx dy dz]   (source and destination sizes)
+// usage: kernelrows nx ny nz ranks [dx dy dz] [pbc]
+//   source and destination sizes; pbc: periodic in x and y (image sum in the kernel)
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "field.hpp"
@@ -16,15 +19,23 @@
 #include "world.hpp"
 
 int main(int argc, char** argv) {
+  bool pbc = std::string(argv[argc - 1]) == "pbc";
+  if (pbc)
+    argc--;
   if (argc < 5) {
-    std::fprintf(stderr, "usage: kernelrows nx ny nz ranks [dx dy dz]\n");
+    std::fprintf(stderr, "usage: kernelrows nx ny nz ranks [dx dy dz] [pbc]\n");
     return 1;
   }
   int3 src{std::atoi(argv[1]), std::atoi(argv[2]), std::atoi(argv[3])};
   int P = std::atoi(argv[4]);
   int3 dst = argc > 7 ? int3{std::atoi(argv[5]), std::atoi(argv[6]), std::atoi(argv[7])}
                       : src;
-  World world(real3{1e-9, 1.3e-9, 0.7e-9});
+  real3 cellsize{1e-9, 1.3e-9, 0.7e-9};
+  // pbc: a master grid that holds both magnets, 1 image in x and 2 in y
+  Grid master(int3{2 * (src.x + dst.x) + 6, 3 * (src.y + dst.y), 0}, int3{-2, -4, 0});
+  std::unique_ptr<World> worldPtr(pbc ? new World(cellsize, master, int3{1, 2, 0})
+                                      : new World(cellsize));
+  const World& world = *worldPtr;
   // the destination magnet sits beside the source, as for a stray field
   Grid srcGrid(src, int3{0, 0, 0}), dstGrid(dst, int3{src.x + 3, -2, 1});
   const int order = 11;
@@ -57,9 +68,10 @@ int main(int argc, char** argv) {
     y0 += rows;
   }
   bool ok = maxDiff == 0 && maxRef > 0;
-  std::printf("src %dx%dx%d, dst %dx%dx%d, kernel grid %dx%dx%d, %d ranks: max diff %.2e, "
+  std::printf("src %dx%dx%d, dst %dx%dx%d, kernel grid %dx%dx%d, %d ranks%s: max diff %.2e, "
               "max |K| %.2e %s\n",
-              src.x, src.y, src.z, dst.x, dst.y, dst.z, n.x, n.y, n.z, P, maxDiff, maxRef,
+              src.x, src.y, src.z, dst.x, dst.y, dst.z, n.x, n.y, n.z, P, pbc ? ", pbc" : "",
+              maxDiff, maxRef,
               ok ? "OK" : "FAIL");
   return ok ? 0 : 1;
 }

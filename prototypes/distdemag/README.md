@@ -38,21 +38,22 @@ precision, the delta error is then about 1e-15):
 ```bash
 nvcc -O2 -std=c++17 -arch=native -I$CONDA_PREFIX/include distconv.cu -o distconv \
     -L$CONDA_PREFIX/lib -Xlinker -rpath,$CONDA_PREFIX/lib -lmpi -lcufft
-mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps [dx dy dz]]
+mpirun --oversubscribe -np 4 ./distconv 101 30 1 ref      # nx ny nz mode [reps [dx dy dz [skew]]]
 mpirun --oversubscribe -np 3 ./distconv 101 30 1 ref 2 50 40 1   # other destination
 mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 ```
 
-`runtests.sh ./distconv` runs 11 cases (odd and size 1 grids, uneven splits,
-source and destination of different size) in all three modes; every line must
-end in OK. Negative controls that were run once: an output offset that is wrong
+`runtests.sh ./distconv` runs 19 cases (odd and size 1 grids, uneven splits,
+source and destination of different size, ranks with no rows or no columns)
+in all three modes and exits 1 if any run is not OK. Negative controls that were run once: an output offset that is wrong
 by one row fails in ref mode; a padded grid that is one cell too small passes
 ref and delta but fails in corner mode.
 
 `kernelrows.cu` checks that a rank can compute only its own rows of the real
 demag kernel: `StrayFieldKernel` on a sub-grid (same x and z extent, y origin
 shifted by the first row of the rank) is bitwise equal to those rows of the
-full kernel (also for a destination magnet beside the source). It links the
+full kernel (also for a destination magnet beside the source, and with
+periodic boundaries: add `pbc`). Tested in single precision. It links the
 static libraries of a mumax-plus build:
 
 ```bash

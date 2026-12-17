@@ -240,7 +240,7 @@ struct DistFFT {
       if (nylOut > 0)
         CK(cufftPlanMany(&plan1B, 1, n1, nullptr, 1, pxc, nullptr, 1, px, C2R, nylOut));
     }
-    if (py > 1 && nxs > 0) {  // a length 1 FFT is the identity
+    if (hasPlanY()) {
       int n1[1] = {py};
       int stride = pz * nxs;
       CK(cufftPlanMany(&planY, 1, n1, n1, stride, 1, n1, stride, 1, C2C, stride));
@@ -251,12 +251,16 @@ struct DistFFT {
     hostRecv.resize(maxBuf);
   }
 
+  // a length 1 FFT is the identity, and a rank with no columns has no work
+  bool hasPlanY() const { return py > 1 && nxs > 0; }
+
   ~DistFFT() {
-    if (plan1F)
+    // the same conditions as at creation: a plan handle of 0 can be valid
+    if (nyl > 0)
       cufftDestroy(plan1F);
-    if (plan1B)
+    if (nylOut > 0)
       cufftDestroy(plan1B);
-    if (planY)
+    if (hasPlanY())
       cufftDestroy(planY);
     cudaFree(c1);
   }
@@ -275,13 +279,16 @@ struct DistFFT {
       irc.push_back(2 * rc[r]);
       ird.push_back(2 * rd[r]);
     }
-    CK(cudaMemcpy(hostSend.data(), dSend, nSend * sizeof(complex),
-                  cudaMemcpyDeviceToHost));
+    // no zero-size copies: a rank can have nothing to send or receive
+    if (nSend > 0)
+      CK(cudaMemcpy(hostSend.data(), dSend, nSend * sizeof(complex),
+                    cudaMemcpyDeviceToHost));
     CK(MPI_Alltoallv(hostSend.data(), isc.data(), isd.data(), MPI_REAL_T,
                      hostRecv.data(), irc.data(), ird.data(), MPI_REAL_T,
                      MPI_COMM_WORLD));
-    CK(cudaMemcpy(dRecv, hostRecv.data(), nRecv * sizeof(complex),
-                  cudaMemcpyHostToDevice));
+    if (nRecv > 0)
+      CK(cudaMemcpy(dRecv, hostRecv.data(), nRecv * sizeof(complex),
+                    cudaMemcpyHostToDevice));
   }
 
   // real [nyl][pz][px] (padded in z and x) -> complex [py][pz][nxs].
@@ -308,15 +315,16 @@ struct DistFFT {
       rpos += rc[q];
     }
     alltoallv(packed, pos, sc, sd, out, rpos, rc, rd);
-    CK(cudaMemset(out + rpos, 0, (slab - rpos) * sizeof(complex)));  // y padding
-    if (planY)
+    if (slab > rpos)  // y padding
+      CK(cudaMemset(out + rpos, 0, (slab - rpos) * sizeof(complex)));
+    if (hasPlanY())
       CK(execC2C(planY, out, out, CUFFT_FORWARD));
   }
 
   // complex [py][pz][nxs] -> real [nylOut][pz][px], unscaled. `in` is overwritten.
   // Rank q gets rows oy + outStart[q] ... of the result.
   void backward(complex* in, real* out, complex* packed, int oy) {
-    if (planY)
+    if (hasPlanY())
       CK(execC2C(planY, in, in, CUFFT_INVERSE));
     std::vector<long> sc(cm.P), sd(cm.P), rc(cm.P), rd(cm.P);
     long rpos = 0;
@@ -381,6 +389,12 @@ int main(int argc, char** argv) {
   }
   int reps = argc > 5 ? std::max(1, std::atoi(argv[5])) : 5;
   bool skew = argc > 9 && std::strcmp(argv[9], "skew") == 0;
+  if (argc > 9 && !skew) {
+    if (cm.rank == 0)
+      std::fprintf(stderr, "unknown split %s: the only choice is skew\n", argv[9]);
+    MPI_Finalize();
+    return 1;
+  }
   int dx = argc > 8 ? std::atoi(argv[6]) : nx;
   int dy = argc > 8 ? std::atoi(argv[7]) : ny;
   int dz = argc > 8 ? std::atoi(argv[8]) : nz;
@@ -559,8 +573,10 @@ int main(int argc, char** argv) {
                 "ms per convolution, max error / max |h| = %.2e %s (%s)\n",
                 nx, ny, nz, dx, dy, dz, px, py, pz, cm.P, ndev, mode, skew ? " skew" : "",
                 1e3 * t / reps, rel, ok ? "OK" : "FAIL", sizeof(real) == 8 ? "fp64" : "fp32");
-    if (!ok)
+    if (!ok) {
+      std::fflush(stdout);  // MPI_Abort must not lose the FAIL line
       MPI_Abort(MPI_COMM_WORLD, 2);
+    }
   }
   MPI_Finalize();
   return 0;
