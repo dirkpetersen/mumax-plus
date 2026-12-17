@@ -39,13 +39,24 @@ def run_split(case, nproc, tmp_path):
 
 # values that must be bitwise equal; the rest are sums in a different order
 EXACT = {"m", "grid", "h", "geometry", "regions", "time", "timestep"}
-EXACT |= {"msat", "dmi", "exchange"}
+EXACT |= {"msat", "dmi", "exchange", "h_mel", "u", "v"}
+EXACT |= {"force0", "stress0", "poynting0"}
 
 
 @needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 3])
 @pytest.mark.parametrize(
-    "case", ["roundtrip", "exchange", "evolve", "evolve_pbc", "dmi_callable"]
+    "case",
+    [
+        "roundtrip",
+        "exchange",
+        "evolve",
+        "evolve_pbc",
+        "dmi_callable",
+        "magnetoelastic_rigid",
+        "elastic_evolve",
+        "elastic_evolve_pbc",
+    ],
 )
 def test_split_equals_single(case, nproc, tmp_path):
     split = run_split(case, nproc, tmp_path)
@@ -76,7 +87,6 @@ def test_refusals(tmp_path):
     assert "only the demag field" in str(messages["stray_field_on_grid"])
     assert "one ferromagnet only" in str(messages["two_magnets"])
     assert "periodic boundaries must be given" in str(messages["set_pbc"])
-    assert "Elastodynamics is not supported" in str(messages["elastodynamics"])
 
 
 def test_distributed_on_one_process():
