@@ -48,6 +48,9 @@ class GpuMemoryPool {
    */
   void recycle(void**);
 
+  /** Give all unused memory blocks in the pool back to the gpu. */
+  void releaseUnused();
+
   /**
    * Prints the number of used and available allocate memory by this memory
    * pool. This function is useful to detect memory leaks.

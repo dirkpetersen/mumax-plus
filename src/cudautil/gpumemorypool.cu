@@ -44,6 +44,17 @@ void GpuMemoryPool::recycle(void** ptr) {
   *ptr = nullptr;
 }
 
+void GpuMemoryPool::releaseUnused() {
+  // Queued work can still use the recycled blocks.
+  checkCudaError(cudaDeviceSynchronize());
+  // Empty the pool first, so that no freed pointer stays in it if cudaFree throws.
+  auto unused = std::move(pool_);
+  pool_.clear();
+  for (auto& poolEntry : unused)
+    for (auto& ptr : poolEntry.second)
+      checkCudaError(cudaFree(ptr));
+}
+
 void GpuMemoryPool::printInfo() const {
   // memoryUse map:
   //   key           memory block size

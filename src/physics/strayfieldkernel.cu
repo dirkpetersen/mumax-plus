@@ -157,8 +157,10 @@ const Field& StrayFieldKernel::field() const {
   return *kernel_;
 }
 
-void StrayFieldKernel::freeField() {
+void StrayFieldKernel::freeField() const {
   kernel_.reset();
+  // The buffers went back to the pool; give them back to the gpu.
+  memoryPool.releaseUnused();
 }
 
 Grid StrayFieldKernel::kernelGrid(Grid dst, Grid src) {
