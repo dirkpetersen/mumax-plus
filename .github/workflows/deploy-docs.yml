@@ -19,11 +19,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # The site is always the docs of master.
+      # The site is always the docs of the multi-gpu branch.
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: master
+          ref: multi-gpu
 
       # The index script comes from the commit that started this run (the tag
       # when called from wheels.yml), so the tag need not be in master.

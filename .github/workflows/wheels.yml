@@ -4,7 +4,7 @@ name: Release wheels
 # Release and update the pip index on GitHub Pages (see deploy-docs.yml).
 # The build settings are in [tool.cibuildwheel] in pyproject.toml.
 # The tag need not be in master: the pip index step takes its script from
-# the tagged commit and deploys the docs of master (see deploy-docs.yml).
+# the tagged commit and deploys the docs of the multi-gpu branch (see deploy-docs.yml).
 
 on:
   push:
