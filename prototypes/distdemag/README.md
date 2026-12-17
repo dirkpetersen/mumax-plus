@@ -49,6 +49,24 @@ end in OK. Negative controls that were run once: an output offset that is wrong
 by one row fails in ref mode; a padded grid that is one cell too small passes
 ref and delta but fails in corner mode.
 
+`kernelrows.cu` checks that a rank can compute only its own rows of the real
+demag kernel: `StrayFieldKernel` on a sub-grid (same x and z extent, y origin
+shifted by the first row of the rank) is bitwise equal to those rows of the
+full kernel (also for a destination magnet beside the source). It links the
+static libraries of a mumax-plus build:
+
+```bash
+B=build/temp.linux-x86_64-cpython-314/single/src
+nvcc -O2 -std=c++17 -arch=native -DFP_PRECISION=SINGLE -Isrc/core -Isrc/physics \
+    -Isrc/cudautil -Isrc/linsolver prototypes/distdemag/kernelrows.cu -o kernelrows \
+    -Xlinker --start-group $B/physics/libphysics.a $B/core/libcore.a \
+    $B/linsolver/liblinsolver.a $B/cudautil/libcudautil.a -Xlinker --end-group \
+    -lcufft -lcurand
+./kernelrows 32 16 8 4 20 24 4   # source, ranks, destination
+```
+
+A sub-grid shifted by one row gives FAIL (checked once).
+
 Known limits:
 
 - The all-to-all goes through host memory. Use CUDA-aware MPI or NCCL for speed.
