@@ -16,6 +16,19 @@ PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
       "gpu_memory_pool",
       [] { return std::make_pair(memoryPool.allocated(), memoryPool.peak()); },
       "bytes of GPU memory that the memory pool holds now, and the peak");
+  m.def("mpi_cuda_aware", &distCudaAware, "true if MPI sends GPU memory directly");
+  m.def(
+      "dist_timers",
+      [](bool reset) {
+        DistTimers t = distTimers();
+        if (reset)
+          distTimers() = DistTimers();
+        return py::dict(py::arg("halo") = t.halo, py::arg("demag") = t.demag,
+                        py::arg("alltoall") = t.alltoall);
+      },
+      py::arg("reset") = false,
+      "seconds in the halo exchange, demag and its all-to-all on this rank "
+      "(counted only if MUMAXPLUS_DIST_TIMERS=1)");
   wrap_fieldquantity(m);
   wrap_altermagnetfieldquantity(m);
   wrap_antiferromagnetfieldquantity(m);

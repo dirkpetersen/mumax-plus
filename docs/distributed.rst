@@ -33,16 +33,12 @@ Make the world with ``distributed=True`` and start the script with ``mpirun``:
 
    mpirun -np 4 python script.py
 
-Every process runs the same script. Give each process its own GPU, for example
-with a small wrapper script:
-
-.. code-block:: bash
-
-   #!/bin/sh
-   export CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK
-   exec "$@"
-
-and ``mpirun -np 4 ./wrapper.sh python script.py``. On one process (no
+Every process runs the same script. Each process uses the GPU with the number
+(rank on its node) modulo (number of GPUs it can see), so start one process per
+GPU. Make the distributed world before any other world. If you set
+``CUDA_VISIBLE_DEVICES`` to one GPU per process, each process uses that GPU.
+For runs on a multi-GPU node (CUDA-aware MPI, benchmark), see
+``prototypes/distdemag/README.md``. On one process (no
 ``mpirun``), ``distributed=True`` gives the normal world, so the same script
 runs on one GPU too.
 

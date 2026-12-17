@@ -5,6 +5,7 @@
 
 #include "constants.hpp"
 #include "cudalaunch.hpp"
+#include "dist.hpp"
 #include "field.hpp"
 #include "fieldops.hpp"
 #include "fullmag.hpp"
@@ -214,6 +215,7 @@ StrayFieldFFTExecutor::~StrayFieldFFTExecutor() {
 }
 
 Field StrayFieldFFTExecutor::exec() const {
+  DistTimer timer(distTimers().demag);  // for bench_distributed.py on 1 rank
   // pad m, and multiply with msat
   std::shared_ptr<System> kernelSystem =
       std::make_shared<System>(magnet_->world(), kernel_.grid());

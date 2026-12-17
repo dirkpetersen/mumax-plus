@@ -27,6 +27,38 @@ void distAbort(int code);
 int splitStart(int n, int P, int r);
 int splitCount(int n, int P, int r);
 
+/** True if MPI can send and receive GPU memory (CUDA-aware MPI). The
+ *  environment variable MUMAXPLUS_CUDA_AWARE=0 or 1 overrides the check of the
+ *  MPI library (Open MPI only; for other MPI libraries set it). */
+bool distCudaAware();
+
+/** Seconds this rank spent in the halo exchange, in the distributed demag, and
+ *  in the all-to-all of the demag. Counted only if MUMAXPLUS_DIST_TIMERS=1:
+ *  each timed part then waits for the GPU at its start and end. */
+struct DistTimers {
+  double halo = 0, demag = 0, alltoall = 0;
+};
+DistTimers& distTimers();
+bool distTiming();
+double distClock();  // seconds, after the GPU is done
+
+/** Adds the time from construction to destruction to `total` if timing is on. */
+class DistTimer {
+ public:
+  explicit DistTimer(double& total) : total_(distTiming() ? &total : nullptr) {
+    if (total_)
+      start_ = distClock();
+  }
+  ~DistTimer() {
+    if (total_)
+      *total_ += distClock() - start_;
+  }
+
+ private:
+  double* total_;
+  double start_ = 0;
+};
+
 /** Global maximum and sum of one value per rank. */
 real distMax(real value);
 real distSum(real value);

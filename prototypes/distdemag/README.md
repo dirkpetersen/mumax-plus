@@ -176,3 +176,76 @@ velocity add 6 components to the RK45 state, about 250 bytes per cell more
   (5 bytes per global cell, 1.3 GB at 4096x4096x16) before the System keeps
   its own rows. The memory pool keeps these blocks until the kernel build
   gives them back. This is before the peak, so it does not add to it.
+
+## Run on a multi-GPU node (DGX-2, SuperPOD)
+
+These notes are for the distributed world of mumax-plus (`World(distributed=True)`),
+not for the prototypes above.
+
+GPU per rank. Start one MPI rank per GPU. mumax-plus gives each rank the GPU
+with the number (rank on its node) modulo (number of visible GPUs). So
+`mpirun -np 16` on a DGX-2 puts one rank on each of the 16 GPUs. If you set
+`CUDA_VISIBLE_DEVICES` to one GPU per rank, each rank uses that GPU. Create
+the distributed `World` before any other mumax-plus object, because the GPU is
+selected when that `World` is made. If mumax-plus already uses another GPU,
+the run stops with an error.
+
+CUDA-aware MPI. The halo exchange and the demag all-to-all can send GPU
+memory directly (over NVLink and NVSwitch) instead of copying it through the
+host. mumax-plus uses this path if Open MPI reports CUDA support at run time
+(`MPIX_Query_cuda_support`). You can set it with `MUMAXPLUS_CUDA_AWARE=1` (on)
+or `MUMAXPLUS_CUDA_AWARE=0` (off). Set it for MPICH, Cray MPICH or MVAPICH2,
+because mumax-plus does not ask those libraries. Set it to 1 only if the MPI
+library really accepts GPU pointers, else the run stops with a segmentation
+fault. Other values than 0 and 1 stop the run. The benchmark below prints
+`cuda_aware` for each rank. Both paths give bitwise the same results. To test
+the GPU path, run (the test skips if MPI is not CUDA-aware):
+
+```bash
+OMPI_MCA_pml=ucx MUMAXPLUS_CUDA_AWARE=1 pytest test/test_distributed.py -k cuda_aware
+```
+
+- Open MPI: `ompi_info --parsable --all | grep mpi_built_with_cuda_support`
+  must show `value:true`. On NVIDIA systems use a current HPC-X (Open MPI with
+  UCX); old UCX versions have bugs with GPU memory. Use `--mca pml ucx` so that
+  UCX moves the GPU buffers.
+- HPC-X: HCOLL does the all-to-all on GPU buffers only with
+  `-x HCOLL_GPU_ENABLE=1`; else turn it off with `--mca coll_hcoll_enable 0`.
+- CPU binding: bind each rank near its GPU. Check with `--report-bindings`, or
+  give each rank one GPU with `CUDA_VISIBLE_DEVICES` in a wrapper script and bind
+  to the matching NUMA node.
+- More ranks than GPUs: the ranks share the GPUs (rank modulo GPU count). This
+  works, but it is slower than one rank per GPU.
+- In the conda-forge Open MPI 5.0.11 of our pixi environment the `cuda`
+  accelerator component does not start (with driver 595), so the run time check
+  says "not CUDA-aware". With `MUMAXPLUS_CUDA_AWARE=1 mpirun --mca pml ucx`
+  the device path works and gives bitwise the same results as the host path.
+
+Benchmark. `test/mpi/bench_distributed.py` runs exchange, demag, uniaxial
+anisotropy and a bias field with a fixed time step, and prints the time per
+step, split into halo exchange, demag (FFT, kernel product
+and all-to-all), the all-to-all alone, and the rest. The timers wait for the GPU,
+so they make the run a little slower. Each column is the maximum over the
+ranks. Strong scaling keeps the grid; weak scaling multiplies ny by the number of
+ranks. A failed run (for example out of memory) is shown as FAILED, and the
+driver goes on with the next process count.
+
+```bash
+B=test/mpi/bench_distributed.py
+python $B --scaling strong --np 8,16 --grid 4096,4096,16 --steps 20 \
+    --mpirun "mpirun --mca pml ucx --bind-to numa"
+python $B --scaling strong --np 1,2,4,8,16 --grid 2048,2048,16 --steps 20 \
+    --mpirun "mpirun --mca pml ucx --bind-to numa"
+python $B --scaling weak --np 1,2,4,8,16 --grid 4096,256,16 --steps 20 \
+    --mpirun "mpirun --mca pml ucx --bind-to numa"
+python $B --np 4 --grid 1024,1024,16 --verbose   # times of every rank
+```
+
+The driver adds `-np N` to the launcher. Under Slurm, start each run by hand
+(`srun -n 8 --gpus-per-task 1 python $B --run --grid 4096,4096,16`) and read the
+`BENCH` lines.
+
+Memory: for 4096x4096x16 in single precision the demag alone needs about
+95 to 120 GB divided by the number of ranks (kernel 51.5 GB, m in Fourier
+space 25.8 GB, all-to-all buffer 8.6 GB, two FFT buffers of 4.3 GB each). On 32 GB V100 GPUs (DGX-2) start strong
+scaling at np 8, or use 2048x2048x16 for fewer ranks.

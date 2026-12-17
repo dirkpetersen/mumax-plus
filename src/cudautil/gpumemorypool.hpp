@@ -63,6 +63,14 @@ class GpuMemoryPool {
   /** Highest value of allocated() so far. */
   size_t peak() const { return peak_; }
 
+  /** True if the pool holds no memory, in use or not. */
+  bool empty() const {
+    for (const auto& entry : pool_)
+      if (!entry.second.empty())
+        return false;
+    return inUse_.empty();
+  }
+
  private:
   std::map<size_t, std::vector<void*>> pool_;
   std::map<void*, size_t> inUse_;
