@@ -78,7 +78,7 @@ Steps 1 to 5 also make one GPU faster. They do not depend on the multi-GPU proje
 
 ## 6. Also check
 
-- Indices of type `int` in kernels and in `cudaLaunch(int N, ...)` overflow at 2^31 cells. The padded demag grid for 4096 x 4096 x 16 has about 2.1 x 10^9 cells, which is close to that limit. Check this before very large single-GPU runs.
+- `Grid::ncells()` (`src/core/grid.hpp:51`), `cudaLaunch(int N, ...)` and the kernel indices are `int`. The padded demag grid for 4096 x 4096 x 16 is 8192 x 8192 x 32 = 2^31 cells (`StrayFieldKernel::kernelGrid`), which is one more than the largest `int`. This size overflows today. Change the cell counts and indices to 64 bits before very large runs.
 
 ## Sources
 
