@@ -65,7 +65,7 @@ Ferromagnet::Ferromagnet(std::shared_ptr<System> system_ptr,
       BChiral(system(), 0.0, name + ":BChiral", "J/m3") {
   {  // Initialize random magnetization
     // TODO: this can be done much more efficient somewhere else
-    int nvalues = 3 * this->grid().ncells();
+    size_t nvalues = size_t(3) * this->grid().ncells();
     std::vector<real> randomValues(nvalues);
     std::normal_distribution<real> dist(0.0, 1.0);
     std::default_random_engine randomEngine;

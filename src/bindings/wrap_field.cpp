@@ -1,5 +1,6 @@
 #include <pybind11/numpy.h>
 
+#include <algorithm>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -20,7 +21,10 @@ void wrap_field(py::module& m) {
       .def("set", [](Field* f, py::array_t<real> data) { setArrayInField(*f, data); });
 }
 
-void setArrayInField(Field& f, py::array_t<real> data) {
+void setArrayInField(Field& f, py::array_t<real> input) {
+  // The data is read as one C-ordered block, so copy strided arrays (slices,
+  // transposes) into that order first.
+  py::array_t<real, py::array::c_style | py::array::forcecast> data(input);
   ssize_t ndim = data.ndim();
 
   if (ndim == 1) {
@@ -33,15 +37,12 @@ void setArrayInField(Field& f, py::array_t<real> data) {
     py::buffer_info buf = data.request();
     real* cValues = reinterpret_cast<real*>(buf.ptr);
 
-    int N = f.grid().ncells() * f.ncomp();
-    int nCells = N / f.ncomp();
+    size_t nCells = f.grid().ncells();
 
-    std::vector<real> buffer(N);
+    std::vector<real> buffer(nCells * f.ncomp());
 
-    for (int i = 0; i < N; i++) {
-      int c = i / nCells;
-      buffer[i] = cValues[c];
-    }
+    for (int c = 0; c < f.ncomp(); c++)
+      std::fill_n(buffer.begin() + c * nCells, nCells, cValues[c]);
 
     f.setData(buffer.data());
   } else if (ndim == 4) {
