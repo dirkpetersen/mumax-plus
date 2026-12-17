@@ -141,6 +141,8 @@ def case_elastic_evolve(distributed, pbc=False):
     m = elastic_magnet(world, (nx, ny, nz), geometry)
     m.enable_elastodynamics = True
     m.C11, m.C12, m.C44 = 283e9, 58e9, 166e9
+    if not pbc:  # a stiffness that is not uniform
+        m.C11 = np.random.default_rng(7).uniform(250e9, 300e9, (1, nz, ny, nx))
     m.rho = np.random.default_rng(5).uniform(7e3, 9e3, (1, nz, ny, nx))
     m.eta = 1e10
     m.stiffness_damping = 1e-14
