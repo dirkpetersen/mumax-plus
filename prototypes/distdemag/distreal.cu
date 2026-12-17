@@ -79,7 +79,8 @@ int main(int argc, char** argv) {
   real3 cellsize{1e-9, 1.3e-9, 0.7e-9};
   Grid srcGrid(ns, int3{0, 0, 0});
   Grid dstGrid = stray ? Grid(nd, int3{ns.x + 3, -2, 1}) : srcGrid;  // beside the source
-  Grid master(int3{2 * (ns.x + nd.x) + 6, 3 * (ns.y + nd.y), 0}, int3{-2, -4, 0});
+  // pbc: a tight master grid (both magnets fit), so the images are close and count
+  Grid master(int3{ns.x + nd.x + 3, ns.y + nd.y + 2, 0}, int3{0, -2, 0});
   std::unique_ptr<MumaxWorld> world(pbc ? new MumaxWorld(cellsize, master, int3{1, 2, 0})
                                         : new MumaxWorld(cellsize));
   GpuBuffer<bool> geometry;
@@ -125,9 +126,9 @@ int main(int argc, char** argv) {
       part.reset(new StrayFieldKernel(
           Grid(int3{px, rows, pz}, kg.origin() + int3{0, fk.rowStart[cm.rank], 0}),
           world.get(), sf.order(), sf.eps(), sf.switchingradius()));
+    CK(cudaDeviceSynchronize());  // the kernel was computed on the mumax-plus stream
     for (int c = 0; c < 6; c++) {
       if (rows > 0) {  // Field [z][rows][x] -> FFT buffer [rows][z][x]
-        CK(cudaDeviceSynchronize());  // the kernel was computed on the mumax-plus stream
         k_pad<<<blocks(nK), 256>>>(r, part->field().device_ptr(c), nK, rows, pz, px, pz, px);
       }
       fk.forward(r, kf + c * fk.slab, packed);
@@ -187,9 +188,10 @@ int main(int argc, char** argv) {
   CK(MPI_Reduce(local, global, 2, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD));
   if (cm.rank == 0) {
     double rel = global[0] / global[1];
-    bool ok = rel < tolerance;
+    // tighter than the synthetic checks: the measured error is about 2e-7 (fp32)
+    bool ok = rel < (sizeof(real) == 8 ? 1e-12 : 2e-6);
     std::printf("src %dx%dx%d, dst %dx%dx%d%s, kernel grid %dx%dx%d, %d ranks: "
-                "max |h - h_mumax| / max |h_mumax| = %.2e (max |h| %.2e T) %s (%s)\n",
+                "max |h - h_mumax| / max |h_mumax| = %.2e (max |h| %.6e T) %s (%s)\n",
                 ns.x, ns.y, ns.z, nd.x, nd.y, nd.z, pbc ? ", pbc" : "", px, py, pz, cm.P, rel,
                 global[1], ok ? "OK" : "FAIL", sizeof(real) == 8 ? "fp64" : "fp32");
     std::fflush(stdout);

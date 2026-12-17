@@ -16,4 +16,19 @@ for a in '4 32 16 8 2' '7 12 7 2 2' '4 32 16 8 2 20 24 4' '3 101 30 1 2 50 40 1'
   done
 done
 echo "${bad:-0} runs not OK"
-[ "${bad:-0}" = 0 ]
+
+# distreal: compare with the one-GPU mumax-plus stray field (needs the
+# distreal binary next to the given distconv binary, see README.md)
+real=$(dirname "$bin")/distreal
+if [ -x "$real" ]; then
+  for a in '1 32 16 8' '4 32 16 8' '3 64 64 1' '4 101 30 1' '7 12 7 2' '4 32 16 8 20 24 4' \
+           '3 20 12 1 16 9 1' '5 9 2 2 3 5 7' '4 32 16 8 pbc' '3 20 12 1 16 9 1 pbc'; do
+    set -- $a; p=$1; shift
+    line=$(mpirun --oversubscribe -np $p $real "$@" 2>&1 | grep -E '^src')
+    line=${line:-CRASH: distreal -np $p $*}
+    echo "$line"
+    [[ $line == *" OK "* ]] || badReal=$((badReal + 1))
+  done
+  echo "${badReal:-0} distreal runs not OK"
+fi
+[ "${bad:-0}" = 0 ] && [ "${badReal:-0}" = 0 ]

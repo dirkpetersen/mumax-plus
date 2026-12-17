@@ -45,7 +45,8 @@ mpirun --oversubscribe -np 4 ./distconv 512 512 32 delta 3
 
 `runtests.sh ./distconv` runs 19 cases (odd and size 1 grids, uneven splits,
 source and destination of different size, ranks with no rows or no columns)
-in all three modes and exits 1 if any run is not OK. Negative controls that were run once: an output offset that is wrong
+in all three modes, then the 10 distreal cases if a `distreal` binary is next
+to the given one, and exits 1 if any run is not OK. Negative controls that were run once: an output offset that is wrong
 by one row fails in ref mode; a padded grid that is one cell too small passes
 ref and delta but fails in corner mode.
 
@@ -72,9 +73,10 @@ A sub-grid shifted by one row gives FAIL (checked once).
 computes its kernel rows with `StrayFieldKernel` on a sub-grid, runs the
 distributed convolution of `distfft.cuh`, and compares its rows of h with the
 one-GPU FFT stray field of mumax-plus (`StrayField`, `METHOD_FFT`, msat 1).
-Relative error about 2e-7 in fp32 for 10 cases (demag of 3D and thin-film
+Relative error about 2e-7 in fp32 (limit 2e-6) for 10 cases (demag of 3D and thin-film
 magnets, the 2D path of mumax-plus, stray field on a magnet beside the source,
-pbc, 1 to 7 ranks). Swapping the xy and xz kernel components gives FAIL (0.45).
+pbc with a tight master grid, where the images change max |h| of the stray
+field 7 times, 1 to 7 ranks). Swapping the xy and xz kernel components gives FAIL (0.45).
 Build it like kernelrows, inside the pixi environment, with the libraries of a
 CUDA 13 build and `-I$CONDA_PREFIX/include ... -lmpi -lcufft -lcurand`:
 
