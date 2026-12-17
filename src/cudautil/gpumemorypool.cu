@@ -38,7 +38,7 @@ void GpuMemoryPool::free(void** ptr) {
 
 void GpuMemoryPool::recycle(void** ptr) {
   auto inUseIt = inUse_.find(*ptr);
-  int size = inUseIt->second;
+  size_t size = inUseIt->second;
   inUse_.erase(inUseIt);
   pool_[size].push_back(*ptr);
   *ptr = nullptr;
@@ -59,7 +59,7 @@ void GpuMemoryPool::printInfo() const {
   for (const auto& p : pool_)
     memoryUse[p.first].second = p.second.size();
 
-  int totalMemUsed = 0;
+  size_t totalMemUsed = 0;
   for (auto b : memoryUse) {
     totalMemUsed += b.first * (b.second.first + b.second.second);
   }
