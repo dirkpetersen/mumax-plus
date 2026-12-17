@@ -57,7 +57,7 @@ class CMakeBuild(build_ext):
             build_args += ["--", "/m"]
         else:
             cmake_args += ["-DCMAKE_BUILD_TYPE=" + cfg]
-            build_args += ["--", "-j2"]
+            build_args += ["--", "-j" + (os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL") or "2")]
 
         env = os.environ.copy()
         env["CXXFLAGS"] = '{} -DVERSION_INFO=\\"{}\\"'.format(
@@ -69,10 +69,12 @@ class CMakeBuild(build_ext):
         precision = os.environ.get("MUMAXPLUS_FP_PRECISION")
         aliases = {"SINGLE": ("SINGLE", "1", "32"), "DOUBLE": ("DOUBLE", "2", "64")}
         precisions = (
-            [k for k, v in aliases.items() if precision in v]
+            [k for k, v in aliases.items() if precision.upper() in v]
             if precision
             else aliases.keys()
         )
+        if not precisions:
+            raise RuntimeError(f"Unknown MUMAXPLUS_FP_PRECISION='{precision}'")
         for precision in precisions:
             build_temp = Path(self.build_temp) / precision.lower()
             build_temp.mkdir(parents=True, exist_ok=True)

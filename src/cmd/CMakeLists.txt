@@ -10,4 +10,9 @@ target_include_directories(cmd PRIVATE ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
 target_link_libraries(cmd PUBLIC physics)
 target_link_libraries(cmd PUBLIC core)
 
-install(TARGETS cmd DESTINATION "$ENV{CONDA_PREFIX}/bin")
+# Without conda, CONDA_PREFIX is empty and the destination would be /bin.
+if(NOT "$ENV{CONDA_PREFIX}" STREQUAL "")
+    install(TARGETS cmd DESTINATION "$ENV{CONDA_PREFIX}/bin")
+else()
+    install(TARGETS cmd DESTINATION "${CMAKE_BINARY_DIR}/bin")
+endif()
