@@ -1,4 +1,4 @@
-name: Deploy Prebuilt Sphinx Docs
+name: Deploy fork docs (multi-gpu)
 
 # The fork docs live on the multi-gpu branch: a push there publishes
 # docs/_build/html to GitHub Pages, with the pip index of the release wheels.
