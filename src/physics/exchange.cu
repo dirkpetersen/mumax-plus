@@ -349,7 +349,7 @@ __global__ void k_maxangle(CuField maxAngleField,
       real a_ = aex.valueAt(idx_);
       real3 m = mField.vectorAt(idx);
       real3 m_ = mField.vectorAt(idx_);
-      real angle = m == m_ ? 0 : acos(dot(m, m_));
+      real angle = m == m_ ? 0 : safeAcos(dot(m, m_));
       if (harmonicMean(a, a_) != 0 && angle > maxAngle)
         maxAngle = angle;
     }

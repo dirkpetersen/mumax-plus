@@ -16,6 +16,19 @@ def max_semirelative_error(result, wanted):
     return max_absolute_error(result, wanted) / np.max(abs(wanted))
 
 
+def safe_arccos(x):
+    """arccos with x clamped to [-1, 1], like safeAcos in mumax+."""
+    return np.arccos(np.clip(x, -1, 1))
+
+
+def arccos_tolerance(dtype):
+    """arccos(1 - d) is about sqrt(2 d), so a rounding error eps of the dot
+    product gives an angle error up to sqrt(2 eps). Twice that, but at least
+    1e-5 (the old limit, kept for double precision).
+    """
+    return max(1e-5, 2 * np.sqrt(2 * np.finfo(dtype).eps))
+
+
 class TestMaxAngleNcAfm:
 
     def test_same_sublattices(self):
@@ -72,17 +85,18 @@ class TestMaxAngleNcAfm:
         m2 = magnet.sub2.magnetization()
         m3 = magnet.sub3.magnetization()
 
-        n12 = np.max(np.abs(np.arccos(np.sum(m1 * m2, axis=0)) - 2 * np.pi / 3))
-        n13 = np.max(np.abs(np.arccos(np.sum(m1 * m3, axis=0)) - 2 * np.pi / 3))
-        n23 = np.max(np.abs(np.arccos(np.sum(m2 * m3, axis=0)) - 2 * np.pi / 3))
+        n12 = np.max(np.abs(safe_arccos(np.sum(m1 * m2, axis=0)) - 2 * np.pi / 3))
+        n13 = np.max(np.abs(safe_arccos(np.sum(m1 * m3, axis=0)) - 2 * np.pi / 3))
+        n23 = np.max(np.abs(safe_arccos(np.sum(m2 * m3, axis=0)) - 2 * np.pi / 3))
 
         a12 = magnet.max_intracell_angle_between(magnet.sub1, magnet.sub2)
         a13 = magnet.max_intracell_angle_between(magnet.sub1, magnet.sub3)
         a23 = magnet.max_intracell_angle_between(magnet.sub2, magnet.sub3)
 
-        assert np.isclose(n12, a12)
-        assert np.isclose(n13, a13)
-        assert np.isclose(n23, a23)
+        tol = arccos_tolerance(np.asarray(m1).dtype)
+        assert np.isclose(n12, a12, rtol=0, atol=tol)
+        assert np.isclose(n13, a13, rtol=0, atol=tol)
+        assert np.isclose(n23, a23, rtol=0, atol=tol)
 
     def test_angle_field(self):
         magnet = NcAfm(World((1, 1, 1)), Grid((10, 10, 10)))
@@ -93,12 +107,10 @@ class TestMaxAngleNcAfm:
         m2 = magnet.sub2.magnetization()
         m3 = magnet.sub3.magnetization()
 
-        n12 = np.arccos(np.sum(m1 * m2, axis=0)) - 2 * np.pi / 3
-        n13 = np.arccos(np.sum(m1 * m3, axis=0)) - 2 * np.pi / 3
-        n23 = np.arccos(np.sum(m2 * m3, axis=0)) - 2 * np.pi / 3
+        n12 = safe_arccos(np.sum(m1 * m2, axis=0)) - 2 * np.pi / 3
+        n13 = safe_arccos(np.sum(m1 * m3, axis=0)) - 2 * np.pi / 3
+        n23 = safe_arccos(np.sum(m2 * m3, axis=0)) - 2 * np.pi / 3
 
         wanted = np.stack([n12, n13, n23], axis=0)
         result = magnet.angle_field()
-        # arccos(x) near x = +-1 turns a rounding error eps of x into sqrt(2 eps).
-        tol = max(1e-5, 2 * np.sqrt(np.finfo(result.dtype).eps))
-        assert max_semirelative_error(result, wanted) < tol
+        assert max_semirelative_error(result, wanted) < arccos_tolerance(result.dtype)

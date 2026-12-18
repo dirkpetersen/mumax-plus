@@ -176,6 +176,12 @@ __CUDAOP__ real dot(const real3& a, const real3& b) {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
+// acos with x clamped to [-1, 1]: rounding can put the dot product of two unit
+// vectors just past 1, and acos would then give NaN.
+__CUDAOP__ real safeAcos(real x) {
+  return acos(x < -1 ? real(-1) : (x > 1 ? real(1) : x));
+}
+
 __CUDAOP__ real3 cross(const real3& a, const real3& b) {
   return real3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }

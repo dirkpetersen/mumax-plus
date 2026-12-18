@@ -331,7 +331,7 @@ __global__ void k_angle(CuField angleField,
   }
 
   angleField.setValueInCell(idx, 0,
-                            acos(copysign(1.0, afmex.valueAt(idx)) *
+                            safeAcos(copysign(1.0, afmex.valueAt(idx)) *
                                  dot(mField1.vectorAt(idx), mField2.vectorAt(idx))));
 }
 

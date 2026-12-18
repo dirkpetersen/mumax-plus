@@ -3,7 +3,7 @@ import numpy as np
 from mumaxplus import Ferromagnet, Grid, World
 
 RTOL = 2e-3  # fairly large, because energies can approach 0 -> divide by 0
-SRTOL = 1e-5  # for max_semirelative_error, about 30x the worst single precision error
+SRTOL = 1e-5  # for max_semirelative_error, about 8x the worst single precision error (cubic)
 
 
 def max_semirelative_error(result, wanted):
