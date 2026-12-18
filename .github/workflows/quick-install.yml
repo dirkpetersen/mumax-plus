@@ -1,0 +1,91 @@
+name: Quick install check
+
+# Runs the "Quick install" commands from docs/index.rst on a clean runner,
+# so that a change to the docs, the wheels or the pip index cannot break them
+# without a red check. The runners have no GPU: this checks install and import,
+# not a simulation.
+on:
+  workflow_run: # the docs deploy runs on each push to multi-gpu
+    workflows: ["Release wheels", "Deploy fork docs (multi-gpu)"]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * 1" # weekly, to see a broken index or a new pip early
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick-install:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: multi-gpu
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+
+      - name: Get the quick install commands from the docs
+        run: |
+          # The indented lines of the first code block after the rubric.
+          # The code-block must follow the rubric directly; option lines are skipped.
+          awk '/rubric:: Quick install/ {f=1; next}
+               f && !c && /^\.\. code-block::/ {c=1; next}
+               f && !c && NF {exit}
+               c && /^   :/ {next}
+               c && /^   / {sub(/^   /, ""); print; next}
+               c && NF {exit}' docs/index.rst > quick-install.sh
+          cat quick-install.sh
+          grep -q "pip install" quick-install.sh
+          mv quick-install.sh "$RUNNER_TEMP/"
+
+      - name: The pinned version is the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin=$(grep -o 'mumaxplus==[^" ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d= -f3)
+          tag=$(gh release view --repo ${{ github.repository }} --json tagName -q .tagName)
+          echo "pin $pin, latest release $tag"
+          if [ "v$pin" != "$tag" ]; then
+            echo "::error file=docs/index.rst::Quick install pins $pin, but the latest release is $tag. Update docs/index.rst and rebuild the docs."
+            exit 1
+          fi
+
+      - name: The published start page has the same pin
+        run: |
+          pin=$(grep -o 'mumaxplus==[^" ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d= -f3)
+          grep -q "mumaxplus==$pin" docs/_build/html/index.html ||
+            { echo "::error file=docs/_build/html/index.html::The built docs do not pin $pin. Rebuild the docs."; exit 1; }
+
+      # Pages and its cache can lag behind a release by some minutes.
+      - name: Wait until the pip index has the pinned version
+        run: |
+          pin=$(grep -o 'mumaxplus==[^" ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d= -f3)
+          url=$(grep -o 'extra-index-url [^ ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d' ' -f2)mumaxplus/
+          for i in $(seq 30); do
+            curl -sf "$url" | grep -qF "mumaxplus-${pin/+/%2B}" && exit 0
+            curl -sf "$url" | grep -qF "mumaxplus-$pin" && exit 0
+            sleep 30
+          done
+          echo "::error::$url has no wheels for $pin after 15 minutes"; exit 1
+
+      # In an empty folder: in the checkout, "import mumaxplus" would load the source.
+      - name: Run the quick install
+        working-directory: ${{ runner.temp }}
+        run: bash -ex quick-install.sh
+
+      - name: The installed version is the pinned version
+        working-directory: ${{ runner.temp }}
+        run: |
+          pin=$(grep -o 'mumaxplus==[^" ]*' quick-install.sh | cut -d= -f3)
+          got=$(mumaxplus/bin/python -c "import mumaxplus; print(mumaxplus.__version__)")
+          echo "pinned $pin, installed $got"
+          test "$got" = "$pin"
