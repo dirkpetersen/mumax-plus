@@ -65,18 +65,18 @@ except (ImportError, OSError):
     pass
 
 # Release wheels link to libmpi.so.40 of the openmpi pip package, which puts it
-# in sys.prefix/lib. Skip this if an MPI library is loaded already (LD_PRELOAD),
-# so that the MPI of a cluster can be used instead. MPI starts only with
-# World(distributed=True).
+# in <prefix>/lib (the venv, or ~/.local with --user). Skip this if an MPI
+# library is loaded already (LD_PRELOAD), so that the MPI of a cluster can be
+# used instead. MPI starts only with World(distributed=True).
 try:
     import ctypes as _ctypes
-    import sys as _sys
+    from importlib.metadata import files as _files
 
     if not hasattr(_ctypes.CDLL(None), "MPI_Init"):
-        _ctypes.CDLL(
-            _os.path.join(_sys.prefix, "lib", "libmpi.so.40"), mode=_ctypes.RTLD_GLOBAL
-        )
-except OSError:
+        for _file in _files("openmpi") or []:
+            if _file.name == "libmpi.so.40":
+                _ctypes.CDLL(str(_file.locate()), mode=_ctypes.RTLD_GLOBAL)
+except (ImportError, OSError):  # PackageNotFoundError is an ImportError
     pass
 
 # Load the appropriate C++ binary
