@@ -434,13 +434,8 @@ place of this fork. For the original mumax⁺, see its
 <code class="docutils literal notranslate"><span class="pre">[-0.98,</span> <span class="pre">0.13,</span> <span class="pre">0.04]</span></code>.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>This runs on <strong>one GPU</strong>. mumax⁺ does not spread a run over more GPUs by
-itself. The pip wheels include MPI: pip installs Open MPI and its <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>
-into the venv. For more GPUs, make the world with
-<code class="docutils literal notranslate"><span class="pre">World(...,</span> <span class="pre">distributed=True)</span></code> and start one process per GPU, for example
-<code class="docutils literal notranslate"><span class="pre">mpirun</span> <span class="pre">-n</span> <span class="pre">2</span> <span class="pre">python</span> <span class="pre">sp4.py</span></code>. The grid is then split along y over the
-processes. A problem as small as this one does not run faster on more GPUs:
-see <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>.</p>
+<p>This runs on one GPU. For more GPUs, see the <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/examples/distributed_spinwaves.py">multi-GPU example</a>
+and <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>.</p>
 </div>
 <p>The <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples">examples</a> folder
 and the <a class="reference internal" href="tutorial.html"><span class="doc">tutorials</span></a> show more.</p>

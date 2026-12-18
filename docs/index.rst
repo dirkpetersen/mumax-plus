@@ -61,13 +61,9 @@ It runs in some seconds and prints an average magnetization of about
 
 .. note::
 
-   This runs on **one GPU**. mumax⁺ does not spread a run over more GPUs by
-   itself. The pip wheels include MPI: pip installs Open MPI and its ``mpirun``
-   into the venv. For more GPUs, make the world with
-   ``World(..., distributed=True)`` and start one process per GPU, for example
-   ``mpirun -n 2 python sp4.py``. The grid is then split along y over the
-   processes. A problem as small as this one does not run faster on more GPUs:
-   see :doc:`distributed`.
+   This runs on one GPU. For more GPUs, see the `multi-GPU example
+   <https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/examples/distributed_spinwaves.py>`_
+   and :doc:`distributed`.
 
 The `examples
 <https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples>`_ folder
