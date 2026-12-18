@@ -3,6 +3,22 @@
 mumax\ :sup:`+`
 =========================
 
+.. raw:: html
+
+   <p class="badges">
+   <a href="https://github.com/dirkpetersen/mumax-plus/actions/workflows/wheels.yml"><img alt="Release wheels" src="https://github.com/dirkpetersen/mumax-plus/actions/workflows/wheels.yml/badge.svg"></a>
+   <a href="https://dirkpetersen.github.io/mumax-plus/"><img alt="Docs" src="https://github.com/dirkpetersen/mumax-plus/actions/workflows/deploy-docs-fork.yml/badge.svg?branch=multi-gpu"></a>
+   <a href="https://github.com/dirkpetersen/mumax-plus/releases"><img alt="Release" src="https://img.shields.io/github/v/release/dirkpetersen/mumax-plus?include_prereleases&amp;label=release"></a>
+   <a href="https://github.com/dirkpetersen/mumax-plus/releases"><img alt="Python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-3776AB?logo=python&amp;logoColor=white"></a>
+   <a href="https://dirkpetersen.github.io/mumax-plus/install.html"><img alt="CUDA" src="https://img.shields.io/badge/CUDA-12.9%20wheels%20%7C%2013%20source-76B900?logo=nvidia&amp;logoColor=white"></a>
+   <a href="https://github.com/dirkpetersen/mumax-plus/releases"><img alt="Platform" src="https://img.shields.io/badge/platform-linux%20x86__64-lightgrey?logo=linux&amp;logoColor=white"></a>
+   <a href="https://dirkpetersen.github.io/mumax-plus/distributed.html"><img alt="Multi-GPU" src="https://img.shields.io/badge/multi--GPU-MPI-orange"></a>
+   <a href="https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/LICENSE"><img alt="License" src="https://img.shields.io/github/license/dirkpetersen/mumax-plus"></a>
+   <a href="https://github.com/dirkpetersen/mumax-plus/commits/multi-gpu"><img alt="Last commit" src="https://img.shields.io/github/last-commit/dirkpetersen/mumax-plus/multi-gpu"></a>
+   <a href="https://doi.org/10.1038/s41524-025-01893-y"><img alt="Paper DOI" src="https://img.shields.io/badge/DOI-10.1038%2Fs41524--025--01893--y-blue"></a>
+   <a href="https://github.com/mumax/plus"><img alt="Fork of mumax/plus" src="https://img.shields.io/badge/fork%20of-mumax%2Fplus-informational?logo=github"></a>
+   </p>
+
 .. rubric:: Quick install (Linux, NVIDIA GPU)
 
 .. code-block:: bash
