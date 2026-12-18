@@ -73,41 +73,30 @@ The `examples
 <https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples>`_ folder
 and the :doc:`tutorials <tutorial>` show more.
 
-.. warning::
-
-   **This is a test fork.** It exists only to test new infrastructure for
-   mumax⁺: multi-GPU runs with MPI, release wheels and this documentation
-   pipeline. It is not the official mumax⁺, it is not supported, and it is not
-   for production use. Its branches can change or go away at any time. For
-   real work, use the original mumax⁺ at
-   `github.com/mumax/plus <https://github.com/mumax/plus>`_.
-
 .. important::
 
-   **This is a fork of mumax⁺.** The original mumax⁺ is made by the
-   `DyNaMat group, Ghent University, Belgium
-   <https://www.ugent.be/we/solidstatesciences/dynamat/en>`_. All credit for
-   mumax⁺ goes to its authors.
+   This is a test fork of `mumax⁺ <https://github.com/mumax/plus>`_. mumax⁺
+   is made by the `DyNaMat group, Ghent University
+   <https://www.ugent.be/we/solidstatesciences/dynamat/en>`_, and all credit
+   goes to its authors. The fork tests multi-GPU runs with MPI, release wheels and
+   this documentation (see :doc:`about_fork`). It is not supported and can
+   change at any time: for real work, use the original
+   (`docs <https://mumax.github.io/plus/>`_). If you use mumax⁺, also through
+   this fork, please cite the paper in :ref:`how-to-cite`.
 
-   - Original project: `github.com/mumax/plus <https://github.com/mumax/plus>`_
-   - Original documentation: `mumax.github.io/plus <https://mumax.github.io/plus/>`_
-   - This fork: `github.com/dirkpetersen/mumax-plus <https://github.com/dirkpetersen/mumax-plus>`_.
-     Read :doc:`about_fork` for what the fork adds.
-
-   **Please cite the original paper** if you use mumax⁺, also when you use
-   this fork:
-
-       Lars Moreels, Ian Lateur, Diego De Gusem, Jeroen Mulkers, Jonathan Maes,
-       Milorad V. Milošević, Jonathan Leliaert and Bartel Van Waeyenberge,
-       "mumax+: extensible GPU-accelerated micromagnetics and beyond",
-       *npj Computational Materials* **12**, 71 (2026).
-       `doi:10.1038/s41524-025-01893-y <https://doi.org/10.1038/s41524-025-01893-y>`_
+.. _how-to-cite:
 
 How to cite
 -----------
 
-BibTeX for the paper above (made from the ``CITATION.cff`` file of the
-original project and the journal record):
+    Lars Moreels, Ian Lateur, Diego De Gusem, Jeroen Mulkers, Jonathan Maes,
+    Milorad V. Milošević, Jonathan Leliaert and Bartel Van Waeyenberge,
+    "mumax+: extensible GPU-accelerated micromagnetics and beyond",
+    *npj Computational Materials* **12**, 71 (2026).
+    `doi:10.1038/s41524-025-01893-y <https://doi.org/10.1038/s41524-025-01893-y>`_
+
+BibTeX (made from the ``CITATION.cff`` file of the original project and the
+journal record):
 
 .. code-block:: bibtex
 
