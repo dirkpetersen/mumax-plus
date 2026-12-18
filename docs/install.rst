@@ -27,6 +27,10 @@ If your system has
 
 then you can simply run ``pip install mumaxplus`` to automatically install mumax⁺ and its required dependencies in your active Python environment.
 
+The wheels of this fork include MPI for runs on more GPUs (see :doc:`distributed`).
+pip installs Open MPI from the ``openmpi`` pip package, with ``mpirun`` in the ``bin`` folder of the environment.
+A run on one GPU does not start MPI.
+
 .. note::
    Some optional dependencies of mumax⁺ (e.g., for 3D plotting) are not installed by default to preserve disk space. Replace ``mumaxplus`` in the command above by ``mumaxplus[all]`` to enable all functionality.
 

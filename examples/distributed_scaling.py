@@ -3,7 +3,7 @@
 Runs the same spin-wave film (exchange, demag, anisotropy, a field) with a
 fixed time step on 1, 2, 4, ... GPUs, one MPI process per GPU, and prints the
 time per step, the speed-up and the parallel efficiency. Needs a build with
-MPI (``pixi run -e mpi build``) and one GPU per process.
+MPI (the pip wheels, or ``pixi run -e mpi build``) and one GPU per process.
 
     python distributed_scaling.py                              # 1,2,4,8 GPUs, 4096x4096x16
     python distributed_scaling.py --np 1,2 --grid 2048,2048,8  # smaller

@@ -43,9 +43,12 @@ The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
 - elastodynamics and magnetoelastic coupling in distributed runs
 - collective OVF output: all processes write into one OVF file at the same time
   (MPI-IO)
-- a CUDA-aware MPI path for the halo rows and the FFT (opt-in with
-  ``MUMAXPLUS_CUDA_AWARE=1``; tested equal to the host path, not yet tested on
-  a node with several GPUs)
+- a CUDA-aware MPI path for the halo rows and the FFT (used when Open MPI
+  reports CUDA support at run time, or set with ``MUMAXPLUS_CUDA_AWARE=0`` or
+  ``1``; tested equal to the host path, not yet tested on a node with several
+  GPUs)
+- MPI in the pip wheels: they link to Open MPI from the ``openmpi`` pip
+  package, so ``pip install`` gives multi-GPU runs with no compile step
 - the choice of one GPU for each process on a node, and a benchmark script
   (``test/mpi/bench_distributed.py``)
 
