@@ -43,6 +43,35 @@ Option 3: Building from source
 mumax⁺ should work on any NVIDIA GPU.
 If no wheel is available for your system/GPU (or you want to contribute to mumax⁺ development), you will have to build mumax⁺ from source.
 
+.. rubric:: Easiest: pixi with CUDA 13 (Linux, this fork)
+
+`pixi <https://pixi.sh>`_ installs CUDA 13, the compiler, CMake, Python and
+the other tools in the project folder. You need only git and an NVIDIA driver
+for CUDA 13 (580 or newer, see ``nvidia-smi``):
+
+.. code-block:: bash
+
+   curl -fsSL https://pixi.sh/install.sh | sh    # once; then open a new shell
+   git clone --recurse-submodules -b multi-gpu https://github.com/dirkpetersen/mumax-plus.git
+   cd mumax-plus
+   pixi run build    # 5 to 10 minutes; MUMAXPLUS_FP_PRECISION=single halves it
+   pixi run test
+   pixi run python examples/standardproblem4.py
+
+For multi-GPU runs with MPI, use the ``mpi`` environment, which adds Open MPI
+(see :doc:`distributed`):
+
+.. code-block:: bash
+
+   pixi run -e mpi build
+   pixi run -e mpi mpirun -n 2 python examples/distributed_spinwaves.py
+
+Run your own scripts with ``pixi run python myscript.py``, or open a shell in
+the environment with ``pixi shell``. Keep your scripts in a folder of their
+own, for example ``mumax-plus/work/``: in the top folder of the clone,
+``import mumaxplus`` finds the source folder in place of the installed build.
+The tools below are then not needed.
+
 For this, you must install the following tools yourself.
 Take care to avoid **version conflicts** between these different types of software and your hardware: open the dropdowns for more details.
 

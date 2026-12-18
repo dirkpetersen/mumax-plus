@@ -411,6 +411,28 @@ installs the CUDA libraries, so you do not need a CUDA toolkit. Keep the
 version pin: without it, pip can take a newer mumax⁺ release from PyPI in
 place of this fork. For the original mumax⁺, see its
 <a class="reference external" href="https://mumax.github.io/plus/install.html">installation instructions</a>.</p>
+<p class="rubric">Quick test: standard problem 4</p>
+<p>Save this as <code class="docutils literal notranslate"><span class="pre">sp4.py</span></code> and run <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">sp4.py</span></code> in the same venv:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mumaxplus</span><span class="w"> </span><span class="kn">import</span> <span class="n">Ferromagnet</span><span class="p">,</span> <span class="n">Grid</span><span class="p">,</span> <span class="n">World</span>
+
+<span class="c1"># Standard problem 4: a thin permalloy film of 500 nm x 125 nm x 3 nm</span>
+<span class="n">world</span> <span class="o">=</span> <span class="n">World</span><span class="p">(</span><span class="n">cellsize</span><span class="o">=</span><span class="p">(</span><span class="mf">500e-9</span> <span class="o">/</span> <span class="mi">128</span><span class="p">,</span> <span class="mf">125e-9</span> <span class="o">/</span> <span class="mi">32</span><span class="p">,</span> <span class="mf">3e-9</span><span class="p">))</span>
+<span class="n">magnet</span> <span class="o">=</span> <span class="n">Ferromagnet</span><span class="p">(</span><span class="n">world</span><span class="p">,</span> <span class="n">Grid</span><span class="p">((</span><span class="mi">128</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">1</span><span class="p">)))</span>
+<span class="n">magnet</span><span class="o">.</span><span class="n">msat</span> <span class="o">=</span> <span class="mf">800e3</span>
+<span class="n">magnet</span><span class="o">.</span><span class="n">aex</span> <span class="o">=</span> <span class="mf">13e-12</span>
+<span class="n">magnet</span><span class="o">.</span><span class="n">alpha</span> <span class="o">=</span> <span class="mf">0.02</span>
+
+<span class="n">magnet</span><span class="o">.</span><span class="n">magnetization</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+<span class="n">magnet</span><span class="o">.</span><span class="n">minimize</span><span class="p">()</span>  <span class="c1"># relax to the s-state</span>
+
+<span class="n">world</span><span class="o">.</span><span class="n">bias_magnetic_field</span> <span class="o">=</span> <span class="p">(</span><span class="o">-</span><span class="mf">24.6e-3</span><span class="p">,</span> <span class="mf">4.3e-3</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>  <span class="c1"># field 1 of the problem</span>
+<span class="n">world</span><span class="o">.</span><span class="n">timesolver</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="mf">1e-9</span><span class="p">)</span>  <span class="c1"># 1 ns of dynamics</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;&lt;m&gt; after 1 ns:&quot;</span><span class="p">,</span> <span class="n">magnet</span><span class="o">.</span><span class="n">magnetization</span><span class="o">.</span><span class="n">average</span><span class="p">())</span>
+</pre></div>
+</div>
+<p>It runs in some seconds and prints an average magnetization of about
+<code class="docutils literal notranslate"><span class="pre">[-0.98,</span> <span class="pre">0.13,</span> <span class="pre">0.04]</span></code>. The <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples">examples</a> folder
+and the <a class="reference internal" href="tutorial.html"><span class="doc">tutorials</span></a> show more.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><strong>This is a test fork.</strong> It exists only to test new infrastructure for

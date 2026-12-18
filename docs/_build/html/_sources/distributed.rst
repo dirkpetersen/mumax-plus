@@ -17,6 +17,13 @@ mumax⁺ from source with MPI on:
 
    MUMAXPLUS_MPI=1 pip install -v .
 
+The easiest way is the ``mpi`` environment of pixi (see :doc:`install`), which
+gives CUDA 13, Open MPI and the compilers:
+
+.. code-block:: bash
+
+   pixi run -e mpi build
+
 ``mumaxplus._cpp.MPI`` is ``True`` in such a build. A build without MPI runs
 normal scripts as before, and refuses a distributed world under ``mpirun``.
 

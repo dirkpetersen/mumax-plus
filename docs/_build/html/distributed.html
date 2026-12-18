@@ -396,6 +396,11 @@ mumax⁺ from source with MPI on:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">MUMAXPLUS_MPI</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-v<span class="w"> </span>.
 </pre></div>
 </div>
+<p>The easiest way is the <code class="docutils literal notranslate"><span class="pre">mpi</span></code> environment of pixi (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>), which
+gives CUDA 13, Open MPI and the compilers:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>build
+</pre></div>
+</div>
 <p><code class="docutils literal notranslate"><span class="pre">mumaxplus._cpp.MPI</span></code> is <code class="docutils literal notranslate"><span class="pre">True</span></code> in such a build. A build without MPI runs
 normal scripts as before, and refuses a distributed world under <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.</p>
 </section>

@@ -420,6 +420,29 @@ If your system has</p>
 <h2>Option 3: Building from source<a class="headerlink" href="#option-3-building-from-source" title="Link to this heading">#</a></h2>
 <p>mumax⁺ should work on any NVIDIA GPU.
 If no wheel is available for your system/GPU (or you want to contribute to mumax⁺ development), you will have to build mumax⁺ from source.</p>
+<p class="rubric">Easiest: pixi with CUDA 13 (Linux, this fork)</p>
+<p><a class="reference external" href="https://pixi.sh">pixi</a> installs CUDA 13, the compiler, CMake, Python and
+the other tools in the project folder. You need only git and an NVIDIA driver
+for CUDA 13 (580 or newer, see <code class="docutils literal notranslate"><span class="pre">nvidia-smi</span></code>):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://pixi.sh/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh<span class="w">    </span><span class="c1"># once; then open a new shell</span>
+git<span class="w"> </span>clone<span class="w"> </span>--recurse-submodules<span class="w"> </span>-b<span class="w"> </span>multi-gpu<span class="w"> </span>https://github.com/dirkpetersen/mumax-plus.git
+<span class="nb">cd</span><span class="w"> </span>mumax-plus
+pixi<span class="w"> </span>run<span class="w"> </span>build<span class="w">    </span><span class="c1"># 5 to 10 minutes; MUMAXPLUS_FP_PRECISION=single halves it</span>
+pixi<span class="w"> </span>run<span class="w"> </span><span class="nb">test</span>
+pixi<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>examples/standardproblem4.py
+</pre></div>
+</div>
+<p>For multi-GPU runs with MPI, use the <code class="docutils literal notranslate"><span class="pre">mpi</span></code> environment, which adds Open MPI
+(see <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>build
+pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>mpirun<span class="w"> </span>-n<span class="w"> </span><span class="m">2</span><span class="w"> </span>python<span class="w"> </span>examples/distributed_spinwaves.py
+</pre></div>
+</div>
+<p>Run your own scripts with <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">python</span> <span class="pre">myscript.py</span></code>, or open a shell in
+the environment with <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">shell</span></code>. Keep your scripts in a folder of their
+own, for example <code class="docutils literal notranslate"><span class="pre">mumax-plus/work/</span></code>: in the top folder of the clone,
+<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">mumaxplus</span></code> finds the source folder in place of the installed build.
+The tools below are then not needed.</p>
 <p>For this, you must install the following tools yourself.
 Take care to avoid <strong>version conflicts</strong> between these different types of software and your hardware: open the dropdowns for more details.</p>
 <details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3">

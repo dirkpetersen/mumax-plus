@@ -34,6 +34,33 @@ version pin: without it, pip can take a newer mumax⁺ release from PyPI in
 place of this fork. For the original mumax⁺, see its
 `installation instructions <https://mumax.github.io/plus/install.html>`_.
 
+.. rubric:: Quick test: standard problem 4
+
+Save this as ``sp4.py`` and run ``python sp4.py`` in the same venv:
+
+.. code-block:: python
+
+   from mumaxplus import Ferromagnet, Grid, World
+
+   # Standard problem 4: a thin permalloy film of 500 nm x 125 nm x 3 nm
+   world = World(cellsize=(500e-9 / 128, 125e-9 / 32, 3e-9))
+   magnet = Ferromagnet(world, Grid((128, 32, 1)))
+   magnet.msat = 800e3
+   magnet.aex = 13e-12
+   magnet.alpha = 0.02
+
+   magnet.magnetization = (1, 0.1, 0)
+   magnet.minimize()  # relax to the s-state
+
+   world.bias_magnetic_field = (-24.6e-3, 4.3e-3, 0)  # field 1 of the problem
+   world.timesolver.run(1e-9)  # 1 ns of dynamics
+   print("<m> after 1 ns:", magnet.magnetization.average())
+
+It runs in some seconds and prints an average magnetization of about
+``[-0.98, 0.13, 0.04]``. The `examples
+<https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples>`_ folder
+and the :doc:`tutorials <tutorial>` show more.
+
 .. warning::
 
    **This is a test fork.** It exists only to test new infrastructure for
