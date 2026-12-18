@@ -365,7 +365,10 @@
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#build">Build</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-work-is-split">How the work is split</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#collective-calls">Collective calls</a></li>
@@ -390,20 +393,42 @@
 <p>A world can be split over several processes with MPI, with one GPU for each
 process. This makes larger magnets possible than one GPU can hold. This feature
 is new and limited: read the list of what is supported below.</p>
-<section id="build">
-<h2>Build<a class="headerlink" href="#build" title="Link to this heading">#</a></h2>
-<p>Install MPI (for example Open MPI) and its C++ compiler wrapper, then build
-mumax⁺ from source with MPI on:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">MUMAXPLUS_MPI</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-v<span class="w"> </span>.
+<section id="install">
+<h2>Install<a class="headerlink" href="#install" title="Link to this heading">#</a></h2>
+<p>The pip wheels (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>) include MPI. pip installs Open MPI from
+the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip package, with <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> in the <code class="docutils literal notranslate"><span class="pre">bin</span></code> folder of the venv.
+You do not have to compile anything.</p>
+<p>To build from source with MPI, install MPI (for example Open MPI) and its C++
+compiler wrapper, then build mumax⁺ with MPI on:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">MUMAXPLUS_MPI</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-v<span class="w"> </span>--no-deps<span class="w"> </span>.
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">--no-deps</span></code> keeps pip from installing the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> package of the wheels,
+which would be loaded in place of your own MPI. Install the other dependencies
+of <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> first.</p>
 <p>The easiest way is the <code class="docutils literal notranslate"><span class="pre">mpi</span></code> environment of pixi (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>), which
 gives CUDA 13, Open MPI and the compilers:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>build
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">mumaxplus._cpp.MPI</span></code> is <code class="docutils literal notranslate"><span class="pre">True</span></code> in such a build. A build without MPI runs
-normal scripts as before, and refuses a distributed world under <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">mumaxplus._cpp.MPI</span></code> is <code class="docutils literal notranslate"><span class="pre">True</span></code> in the wheels and in such a build. A build
+without MPI runs normal scripts as before, and refuses a distributed world
+under <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.</p>
+<section id="the-mpi-of-a-cluster">
+<h3>The MPI of a cluster<a class="headerlink" href="#the-mpi-of-a-cluster" title="Link to this heading">#</a></h3>
+<p>The Open MPI of the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip package is not CUDA-aware, and it does not
+have the settings that a cluster gives its own MPI for its network and batch
+system. With the Open MPI 5 of a cluster, you can keep the wheel: load the
+library of that MPI into each process and start the run with its <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.
+Give the full path of <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>, because the venv puts the <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> of the
+pip package first in <code class="docutils literal notranslate"><span class="pre">PATH</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>/opt/openmpi/bin/mpirun<span class="w"> </span>-x<span class="w"> </span><span class="nv">LD_PRELOAD</span><span class="o">=</span>/opt/openmpi/lib/libmpi.so.40<span class="w"> </span>-n<span class="w"> </span><span class="m">4</span><span class="w"> </span>python<span class="w"> </span>script.py
+</pre></div>
+</div>
+<p>mumax⁺ then uses that library, and finds at run time if it is CUDA-aware.
+Other MPI libraries (MPICH, Intel MPI, Cray MPICH, MVAPICH) cannot work with
+the wheels: build mumax⁺ from source with them.</p>
+</section>
 </section>
 <section id="launch">
 <h2>Launch<a class="headerlink" href="#launch" title="Link to this heading">#</a></h2>
@@ -484,8 +509,9 @@ periodic boundaries when you make the world.</p>
 <ul class="simple">
 <li><p>Each process must own 2 rows (y) of the magnet or more.</p></li>
 <li><p>Without CUDA-aware MPI, the halo rows and the demag data go through host
-memory. With Open MPI and UCX, set <code class="docutils literal notranslate"><span class="pre">OMPI_MCA_pml=ucx</span></code> so that they go
-from GPU to GPU.</p></li>
+memory. This is the case with the Open MPI of the pip wheels. With a
+CUDA-aware Open MPI and UCX, set <code class="docutils literal notranslate"><span class="pre">OMPI_MCA_pml=ucx</span></code> so that they go from
+GPU to GPU.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> needs a file system that all processes share, and the
 directory of the file must exist.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> writes little-endian data; the processes must run on
@@ -567,7 +593,10 @@ build on a shared volume or the container image of the <code class="file docutil
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#build">Build</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-work-is-split">How the work is split</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#collective-calls">Collective calls</a></li>

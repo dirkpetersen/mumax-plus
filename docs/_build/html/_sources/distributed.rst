@@ -7,15 +7,23 @@ A world can be split over several processes with MPI, with one GPU for each
 process. This makes larger magnets possible than one GPU can hold. This feature
 is new and limited: read the list of what is supported below.
 
-Build
------
+Install
+-------
 
-Install MPI (for example Open MPI) and its C++ compiler wrapper, then build
-mumax⁺ from source with MPI on:
+The pip wheels (see :doc:`install`) include MPI. pip installs Open MPI from
+the ``openmpi`` pip package, with ``mpirun`` in the ``bin`` folder of the venv.
+You do not have to compile anything.
+
+To build from source with MPI, install MPI (for example Open MPI) and its C++
+compiler wrapper, then build mumax⁺ with MPI on:
 
 .. code-block:: bash
 
-   MUMAXPLUS_MPI=1 pip install -v .
+   MUMAXPLUS_MPI=1 pip install -v --no-deps .
+
+``--no-deps`` keeps pip from installing the ``openmpi`` package of the wheels,
+which would be loaded in place of your own MPI. Install the other dependencies
+of ``pyproject.toml`` first.
 
 The easiest way is the ``mpi`` environment of pixi (see :doc:`install`), which
 gives CUDA 13, Open MPI and the compilers:
@@ -24,8 +32,27 @@ gives CUDA 13, Open MPI and the compilers:
 
    pixi run -e mpi build
 
-``mumaxplus._cpp.MPI`` is ``True`` in such a build. A build without MPI runs
-normal scripts as before, and refuses a distributed world under ``mpirun``.
+``mumaxplus._cpp.MPI`` is ``True`` in the wheels and in such a build. A build
+without MPI runs normal scripts as before, and refuses a distributed world
+under ``mpirun``.
+
+The MPI of a cluster
+~~~~~~~~~~~~~~~~~~~~
+
+The Open MPI of the ``openmpi`` pip package is not CUDA-aware, and it does not
+have the settings that a cluster gives its own MPI for its network and batch
+system. With the Open MPI 5 of a cluster, you can keep the wheel: load the
+library of that MPI into each process and start the run with its ``mpirun``.
+Give the full path of ``mpirun``, because the venv puts the ``mpirun`` of the
+pip package first in ``PATH``:
+
+.. code-block:: bash
+
+   /opt/openmpi/bin/mpirun -x LD_PRELOAD=/opt/openmpi/lib/libmpi.so.40 -n 4 python script.py
+
+mumax⁺ then uses that library, and finds at run time if it is CUDA-aware.
+Other MPI libraries (MPICH, Intel MPI, Cray MPICH, MVAPICH) cannot work with
+the wheels: build mumax⁺ from source with them.
 
 Launch
 ------
@@ -121,8 +148,9 @@ Limits
 
 - Each process must own 2 rows (y) of the magnet or more.
 - Without CUDA-aware MPI, the halo rows and the demag data go through host
-  memory. With Open MPI and UCX, set ``OMPI_MCA_pml=ucx`` so that they go
-  from GPU to GPU.
+  memory. This is the case with the Open MPI of the pip wheels. With a
+  CUDA-aware Open MPI and UCX, set ``OMPI_MCA_pml=ucx`` so that they go from
+  GPU to GPU.
 - ``save_ovf`` needs a file system that all processes share, and the
   directory of the file must exist.
 - ``save_ovf`` writes little-endian data; the processes must run on

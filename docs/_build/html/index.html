@@ -401,7 +401,7 @@
 <a href="https://github.com/mumax/plus"><img alt="Fork of mumax/plus" src="https://img.shields.io/badge/fork%20of-mumax%2Fplus-informational?logo=github"></a>
 </p><p class="rubric">Quick install (Linux, NVIDIA GPU)</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>mumaxplus<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">source</span><span class="w"> </span>mumaxplus/bin/activate
-pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus==1.2.2+dp1&quot;</span><span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus==1.2.2+dp2&quot;</span><span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
 python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import mumaxplus; print(mumaxplus.__version__)&quot;</span>
 </pre></div>
 </div>
@@ -435,9 +435,9 @@ place of this fork. For the original mumax⁺, see its
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>This runs on <strong>one GPU</strong>. mumax⁺ does not spread a run over more GPUs by
-itself. For more GPUs, build mumax⁺ with MPI (<code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">-e</span> <span class="pre">mpi</span> <span class="pre">build</span></code>, see
-<a class="reference internal" href="install.html"><span class="doc">Installation</span></a>; the pip wheels have no MPI), make the world with
-<code class="docutils literal notranslate"><span class="pre">World(...,</span> <span class="pre">distributed=True)</span></code>, and start one process per GPU, for example
+itself. The pip wheels include MPI: pip installs Open MPI and its <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>
+into the venv. For more GPUs, make the world with
+<code class="docutils literal notranslate"><span class="pre">World(...,</span> <span class="pre">distributed=True)</span></code> and start one process per GPU, for example
 <code class="docutils literal notranslate"><span class="pre">mpirun</span> <span class="pre">-n</span> <span class="pre">2</span> <span class="pre">python</span> <span class="pre">sp4.py</span></code>. The grid is then split along y over the
 processes. A problem as small as this one does not run faster on more GPUs:
 see <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>.</p>

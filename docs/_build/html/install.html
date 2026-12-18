@@ -404,6 +404,9 @@ If your system has</p>
 <li><p>a CUDA driver of version ≥550.54.15 on Linux or ≥551.78 on Windows</p></li>
 </ul>
 <p>then you can simply run <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">mumaxplus</span></code> to automatically install mumax⁺ and its required dependencies in your active Python environment.</p>
+<p>The wheels of this fork include MPI for runs on more GPUs (see <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>).
+pip installs Open MPI from the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip package, with <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> in the <code class="docutils literal notranslate"><span class="pre">bin</span></code> folder of the environment.
+A run on one GPU does not start MPI.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Some optional dependencies of mumax⁺ (e.g., for 3D plotting) are not installed by default to preserve disk space. Replace <code class="docutils literal notranslate"><span class="pre">mumaxplus</span></code> in the command above by <code class="docutils literal notranslate"><span class="pre">mumaxplus[all]</span></code> to enable all functionality.</p>

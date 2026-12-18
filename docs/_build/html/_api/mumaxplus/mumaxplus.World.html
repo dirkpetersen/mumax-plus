@@ -430,7 +430,8 @@ example <code class="docutils literal notranslate"><span class="pre">mpirun</spa
 script and sees the whole magnet. Every process must make the same
 calls, also the reads of quantities (they are collective); guard only
 file writes, with <code class="docutils literal notranslate"><span class="pre">mumaxplus.mpi_rank()</span> <span class="pre">==</span> <span class="pre">0</span></code>. Needs a build with
-<code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_MPI=1</span></code>. Supported for now: one ferromagnet with its demag
+MPI: the pip wheels, or a source build with <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_MPI=1</span></code>.
+Supported for now: one ferromagnet with its demag
 and elastodynamics, without conductivity, MFM or a moving window; periodic
 boundaries must be given here and not changed later.</p></li>
 </ul>

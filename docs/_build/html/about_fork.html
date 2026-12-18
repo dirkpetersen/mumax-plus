@@ -420,9 +420,12 @@ each process</p></li>
 <li><p>elastodynamics and magnetoelastic coupling in distributed runs</p></li>
 <li><p>collective OVF output: all processes write into one OVF file at the same time
 (MPI-IO)</p></li>
-<li><p>a CUDA-aware MPI path for the halo rows and the FFT (opt-in with
-<code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_CUDA_AWARE=1</span></code>; tested equal to the host path, not yet tested on
-a node with several GPUs)</p></li>
+<li><p>a CUDA-aware MPI path for the halo rows and the FFT (used when Open MPI
+reports CUDA support at run time, or set with <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_CUDA_AWARE=0</span></code> or
+<code class="docutils literal notranslate"><span class="pre">1</span></code>; tested equal to the host path, not yet tested on a node with several
+GPUs)</p></li>
+<li><p>MPI in the pip wheels: they link to Open MPI from the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip
+package, so <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span></code> gives multi-GPU runs with no compile step</p></li>
 <li><p>the choice of one GPU for each process on a node, and a benchmark script
 (<code class="docutils literal notranslate"><span class="pre">test/mpi/bench_distributed.py</span></code>)</p></li>
 </ul>
