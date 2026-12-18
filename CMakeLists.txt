@@ -1,4 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
+
+# Build for the GPU of this machine, unless the CUDAARCHS environment variable
+# gives a list (release wheels do this). A cached value is not used, because an
+# old build folder can hold a stale one.
+if(DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES $ENV{CUDAARCHS})
+else()
+    set(CMAKE_CUDA_ARCHITECTURES native)
+endif()
+
 project(mumaxplus LANGUAGES CUDA CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -14,8 +24,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if (WIN32)
     set(CMAKE_CUDA_RESOLVE_DEVICE_SYMBOLS TRUE)
 endif()
-
-set(CMAKE_CUDA_ARCHITECTURES native)
 
 set(FP_PRECISION "SINGLE" CACHE STRING "Floating point precision (SINGLE or DOUBLE)")
 add_definitions(-DFP_PRECISION=${FP_PRECISION})

@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - multi-gpu
+  workflow_call: # from wheels.yml, to add the new wheels to the pip index
 
 permissions:
   contents: write
@@ -20,8 +21,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # The site is always the docs of the multi-gpu head, also for a release tag.
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: multi-gpu
 
       # GitHub Pages also serves the pip index at /simple/, made from the release assets.
       - name: Write the pip index

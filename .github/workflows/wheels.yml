@@ -1,0 +1,65 @@
+name: Release wheels
+
+# Push a tag v<version> to build the Linux wheels, attach them to a GitHub
+# Release and update the pip index on GitHub Pages (see deploy-docs.yml).
+# The build settings are in [tool.cibuildwheel] in pyproject.toml.
+# The tag need not be in master: the pip index step takes its script from
+# the tagged commit and deploys the docs of the multi-gpu branch (see deploy-docs.yml).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build cp${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["311", "312", "313", "314", "315"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true # pybind11
+
+      - name: Check that the tag and the package version agree
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' mumaxplus/__init__.py)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $version"
+            exit 1
+          fi
+
+      - uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: cp${{ matrix.python }}-manylinux_x86_64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-cp${{ matrix.python }}
+          path: wheelhouse/*.whl
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: wheelhouse
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          files: wheelhouse/*.whl
+
+  pages:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/deploy-docs-fork.yml

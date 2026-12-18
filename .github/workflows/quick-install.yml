@@ -59,6 +59,12 @@ jobs:
             exit 1
           fi
 
+      - name: README and INSTALL have the same pin
+        run: |
+          pin=$(grep -o 'mumaxplus==[^" ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d= -f3)
+          bad=$(grep -o 'mumaxplus==[0-9][^" `]*' README.md INSTALL.md docs/*.rst | grep -v "==$pin\$" || true)
+          [ -z "$bad" ] || { echo "::error::Other pins than $pin: $bad"; exit 1; }
+
       - name: The published start page has the same pin
         run: |
           pin=$(grep -o 'mumaxplus==[^" ]*' "$RUNNER_TEMP/quick-install.sh" | cut -d= -f3)
