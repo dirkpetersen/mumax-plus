@@ -203,7 +203,10 @@ bool distCudaAware() {
                                  value + "'");
       return value == "1";
     }
-#if defined(MPIX_CUDA_AWARE_SUPPORT) && MPIX_CUDA_AWARE_SUPPORT
+    // ask the library at run time: the release wheels build against an Open MPI
+    // without CUDA, but can run with a CUDA-aware one (LD_PRELOAD)
+#if (defined(MPIX_CUDA_AWARE_SUPPORT) && MPIX_CUDA_AWARE_SUPPORT) || \
+    (defined(OMPI_HAVE_MPI_EXT_CUDA) && OMPI_HAVE_MPI_EXT_CUDA)
     return MPIX_Query_cuda_support() == 1;
 #else
     return false;

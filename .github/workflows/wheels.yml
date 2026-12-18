@@ -2,7 +2,9 @@ name: Release wheels
 
 # Push a tag v<version> to build the Linux wheels, attach them to a GitHub
 # Release and update the pip index on GitHub Pages (see deploy-docs.yml).
-# The build settings are in [tool.cibuildwheel] in pyproject.toml.
+# The build settings are in [tool.cibuildwheel] in pyproject.toml. The wheels
+# are built with MPI and link to Open MPI from the openmpi pip package, which
+# pip installs as a dependency.
 # The tag need not be in master: the pip index step takes its script from
 # the tagged commit and deploys the docs of the multi-gpu branch (see deploy-docs.yml).
 

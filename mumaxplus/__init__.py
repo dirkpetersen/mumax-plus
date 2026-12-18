@@ -64,6 +64,21 @@ try:
 except (ImportError, OSError):
     pass
 
+# Release wheels link to libmpi.so.40 of the openmpi pip package, which puts it
+# in sys.prefix/lib. Skip this if an MPI library is loaded already (LD_PRELOAD),
+# so that the MPI of a cluster can be used instead. MPI starts only with
+# World(distributed=True).
+try:
+    import ctypes as _ctypes
+    import sys as _sys
+
+    if not hasattr(_ctypes.CDLL(None), "MPI_Init"):
+        _ctypes.CDLL(
+            _os.path.join(_sys.prefix, "lib", "libmpi.so.40"), mode=_ctypes.RTLD_GLOBAL
+        )
+except OSError:
+    pass
+
 # Load the appropriate C++ binary
 match _FP_allowed_vals.get(FP_PRECISION.upper()):
     case "SINGLE":

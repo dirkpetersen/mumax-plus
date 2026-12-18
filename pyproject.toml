@@ -14,6 +14,8 @@ dependencies = [
   # Release wheels do not bundle cuFFT and cuRAND (see [tool.cibuildwheel]).
   "nvidia-cufft-cu12; sys_platform == 'linux'",
   "nvidia-curand-cu12; sys_platform == 'linux'",
+  # Release wheels link to libmpi.so.40 of this package (see [tool.cibuildwheel]).
+  "openmpi>=5,<6; sys_platform == 'linux'",
 ]
 requires-python = ">=3.11"
 authors = [
@@ -84,19 +86,21 @@ skip = "*-musllinux_*"
 archs = ["x86_64"]
 manylinux-x86_64-image = "manylinux_2_28"
 build-verbosity = 1
-# CI has no GPU: only check that the module and the pip CUDA libraries load.
-test-command = "python -c \"import mumaxplus; print(mumaxplus.__version__)\""
+# CI has no GPU: only check that the module, the pip CUDA libraries and libmpi load.
+test-command = "python -c \"import mumaxplus; assert mumaxplus._cpp.MPI; print(mumaxplus.__version__)\""
 
 [tool.cibuildwheel.linux]
 before-all = [
   "dnf config-manager --add-repo https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/cuda-rhel8.repo",
   "dnf install -y cuda-nvcc-12-9 cuda-cudart-devel-12-9 libcufft-devel-12-9 libcurand-devel-12-9",
+  # Open MPI from pip, the same package that users get as a dependency.
+  "/opt/python/cp312-cp312/bin/python -m pip install --prefix /opt/openmpi 'openmpi>=5,<6'",
 ]
 # SASS for each GPU generation from Pascal to Blackwell, and PTX for newer GPUs.
 # nvcc compiles the architectures in parallel.
-environment = { PATH = "/usr/local/cuda-12.9/bin:$PATH", CUDAARCHS = "60-real;70-real;75-real;80-real;86-real;89-real;90-real;100-real;120", CUDAFLAGS = "--threads 0 -Wno-deprecated-gpu-targets" }
-# Users get these libraries from the nvidia-*-cu12 pip packages.
-repair-wheel-command = "auditwheel repair --exclude libcufft.so.11 --exclude libcurand.so.10 -w {dest_dir} {wheel}"
+environment = { MUMAXPLUS_MPI = "1", MPI_HOME = "/opt/openmpi", PATH = "/usr/local/cuda-12.9/bin:$PATH", CUDAARCHS = "60-real;70-real;75-real;80-real;86-real;89-real;90-real;100-real;120", CUDAFLAGS = "--threads 0 -Wno-deprecated-gpu-targets" }
+# Users get these libraries from the nvidia-*-cu12 and openmpi pip packages.
+repair-wheel-command = "auditwheel repair --exclude libcufft.so.11 --exclude libcurand.so.10 --exclude libmpi.so.40 -w {dest_dir} {wheel}"
 
 [tool.setuptools.dynamic]
 version = { attr = "mumaxplus.__version__" }

@@ -95,3 +95,9 @@ jobs:
           got=$(mumaxplus/bin/python -c "import mumaxplus; print(mumaxplus.__version__)")
           echo "pinned $pin, installed $got"
           test "$got" = "$pin"
+
+      - name: The installed wheel has MPI and mpirun
+        working-directory: ${{ runner.temp }}
+        run: |
+          mumaxplus/bin/python -c "from mumaxplus import _cpp; assert _cpp.MPI is True, 'no MPI'"
+          mumaxplus/bin/mpirun --version
