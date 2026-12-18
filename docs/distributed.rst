@@ -173,8 +173,8 @@ Parameter sweeps
 One ``mpirun`` can run several simulations at the same time, for example the
 same magnet with different parameters. ``mpi_split(n)`` divides the processes
 into ``n`` groups of equal size, and returns the group of this process (0 to
-``n - 1``). Each group is one simulation. Call it once, before the first world
-with ``distributed=True``:
+``n - 1``). Each group is one simulation. All processes must call it once, with
+the same ``n``, before they make any world:
 
 .. code-block:: python
 
@@ -193,7 +193,10 @@ Rules:
 - The number of processes must be a multiple of ``n``. Consecutive ranks form a
   group: ranks 0 and 1 are group 0, ranks 2 and 3 are group 1, and so on.
 - After the split, ``mpi_rank()`` and ``mpi_size()`` give the rank and the size
-  in the group. The collective calls are collective in the group only.
+  in the group. The collective calls are collective in the group only. Before
+  the split, ``mpi_size()`` is 1, because MPI is not started yet: take the
+  number of processes from the launcher (for example ``OMPI_COMM_WORLD_SIZE``)
+  if the script needs it to choose ``n``.
 - Each process keeps the GPU of its rank on the node, as without groups. Start
   one process per GPU.
 - Each group writes its own files: put the group in the file names, for example
@@ -201,7 +204,7 @@ Rules:
   write the same file.
 - A group of one process gives a normal world on one GPU.
 - An error that a script does not catch stops all groups.
-- The thermal noise depends on the rank in the group. Groups with the same
+- The thermal noise depends on the rank in the group. Groups that set the same
   ``thermal_seed`` get the same noise. Give each group its own seed if needed.
 
 :file:`examples/distributed_sweep.py` is a short example.
@@ -217,6 +220,15 @@ GPUs and prints the time per step, the speed-up and the efficiency::
 The grid must be large (the default is 4096 x 4096 x 16): a small grid does
 not speed up, because the data exchange then costs more than the computation.
 The best layout is one node with all its GPUs, connected by NVLink.
+
+GPU memory: a magnet with exchange, demag, anisotropy, magnetoelastic coupling
+with elastodynamics, a geometry, regions and the RK45 solver needs about 750
+bytes per cell in single precision and 1500 bytes in double precision, divided
+over the processes, plus about 0.4 GB per process. A grid of 4096 x 4096 x 16
+cells (268 million) then needs about 190 GB in single and 400 GB in double
+precision: for example 3 GPUs with 80 GB in single, or 6 in double. With fewer
+terms (only exchange and demag) it is about 540 bytes per cell in single
+precision. These values are measured on smaller grids and scaled up.
 
 - Slurm: :file:`examples/distributed_scaling.slurm` (one node, 8 GPUs).
 - Run:ai and other Kubernetes clusters: :file:`examples/runai.md`, with a

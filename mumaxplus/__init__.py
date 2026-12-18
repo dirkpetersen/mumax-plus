@@ -138,7 +138,9 @@ def mpi_split(groups):
     simulations, each on 2 processes. Consecutive ranks form a group. After the
     call, :func:`mpi_rank` and :func:`mpi_size` refer to the group, and a World
     with ``distributed=True`` uses only the processes of its group. Call it once,
-    before the first World with ``distributed=True``.
+    before any World. All processes must call it, with the same ``groups``.
+    Before the call, :func:`mpi_size` is 1 (MPI is not started yet): take the
+    number of processes from the launcher, for example ``OMPI_COMM_WORLD_SIZE``.
 
     Parameters
     ----------
@@ -152,7 +154,11 @@ def mpi_split(groups):
         the parameters of the simulation and to make file names that differ per
         group.
     """
-    return _cpp.mpi_split(groups)
+    from .world import _abort_all_ranks_on_error
+
+    group = _cpp.mpi_split(groups)
+    _abort_all_ranks_on_error()  # an error in one group stops all groups
+    return group
 
 
 __all__ = [

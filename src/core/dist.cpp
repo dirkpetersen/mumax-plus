@@ -89,7 +89,7 @@ int distSize() {
 }
 int distSplit(int groups) {
   if (groups != 1)
-    throw std::invalid_argument("mpi_split needs a build with MPI");
+    throw std::runtime_error("mpi_split needs a build with MPI");
   return 0;
 }
 void distAbort(int code) {
@@ -217,9 +217,10 @@ int distSplit(int groups) {
   check(MPI_Comm_rank(MPI_COMM_WORLD, &rank));
   check(MPI_Comm_size(MPI_COMM_WORLD, &size));
   if (worldMade || comm != MPI_COMM_WORLD)
-    throw std::runtime_error(
-        "call mpi_split once, before the first World with distributed=True");
-  if (groups < 1 || size % groups != 0)
+    throw std::runtime_error("call mpi_split once, before the first World");
+  if (groups < 1)
+    throw std::invalid_argument("mpi_split: the number of groups must be 1 or more");
+  if (size % groups != 0)
     throw std::invalid_argument("mpi_split: the number of processes (" +
                                 std::to_string(size) + ") must be a multiple of " +
                                 "the number of groups (" + std::to_string(groups) +

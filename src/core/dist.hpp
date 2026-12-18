@@ -5,6 +5,10 @@
 // and its local grid adds HALO copied rows on each side that has a neighbour.
 // Without MUMAX_MPI (the default build) there is one rank and no MPI call.
 
+#ifdef MUMAX_MPI
+#include <mpi.h>
+#endif
+
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -29,7 +33,6 @@ int distSize();  // processes in the group of this process
  *  @throws std::invalid_argument if the process count is not a multiple. */
 int distSplit(int groups);
 #ifdef MUMAX_MPI
-#include <mpi.h>
 MPI_Comm distComm();  // the processes of one simulation (MPI_COMM_WORLD if not split)
 #endif
 /** Stop all ranks, so that an error on one rank does not hang the others. */

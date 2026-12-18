@@ -159,9 +159,9 @@ def test_split_refusals(tmp_path):
 
 
 def test_split_on_one_process():
-    from mumaxplus import mpi_split
-
-    assert mpi_split(1) == 0
+    # in a new process: the MPI state is global, so the order of tests matters
+    code = "from mumaxplus import mpi_split; assert mpi_split(1) == 0"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=300)
 
 
 @needs_mpirun
