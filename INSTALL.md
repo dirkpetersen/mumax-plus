@@ -33,7 +33,7 @@ then you can simply run `pip install mumaxplus` to automatically install mumax‚Å
 This fork publishes its own Linux wheels on its [GitHub releases](https://github.com/dirkpetersen/mumax-plus/releases) and in a pip index on GitHub Pages. Install them with:
 
 ```bash
-pip install mumaxplus==1.2.2+dp2 --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+pip install mumaxplus==1.2.2+dp3 --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
 ```
 
 - Give the version. If you do not, pip installs a newer upstream version from PyPI as soon as there is one.

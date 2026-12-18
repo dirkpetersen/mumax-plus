@@ -24,7 +24,7 @@ mumax\ :sup:`+`
 .. code-block:: bash
 
    python3 -m venv mumaxplus && source mumaxplus/bin/activate
-   pip install "mumaxplus==1.2.2+dp2" --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+   pip install "mumaxplus==1.2.2+dp3" --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
    python -c "import mumaxplus; print(mumaxplus.__version__)"
 
 You need Linux on x86_64, Python 3.11 to 3.15, an NVIDIA GPU of the Pascal
