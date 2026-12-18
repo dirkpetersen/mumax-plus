@@ -87,6 +87,11 @@ int distRank() {
 int distSize() {
   return 1;
 }
+int distSplit(int groups) {
+  if (groups != 1)
+    throw std::invalid_argument("mpi_split needs a build with MPI");
+  return 0;
+}
 void distAbort(int code) {
   std::exit(code);
 }
@@ -172,7 +177,15 @@ static void selectDevice() {
   checkCudaError(cudaSetDevice(device));
 }
 
-void distInit() {
+// the processes of one simulation: all of them, or one group of mpi_split
+static MPI_Comm comm = MPI_COMM_WORLD;
+static bool worldMade = false;  // a distributed World exists: too late to split
+
+MPI_Comm distComm() {
+  return comm;
+}
+
+static void startMpi() {
   int started;
   check(MPI_Initialized(&started));
   if (!started) {
@@ -185,9 +198,36 @@ void distInit() {
     });
   }
   static bool deviceSelected = false;
-  if (!deviceSelected && distSize() > 1)
+  int worldSize;
+  check(MPI_Comm_size(MPI_COMM_WORLD, &worldSize));
+  // all processes: groups of one process each also need their own GPU
+  if (!deviceSelected && worldSize > 1)
     selectDevice();
   deviceSelected = true;
+}
+
+void distInit() {
+  startMpi();
+  worldMade = true;
+}
+
+int distSplit(int groups) {
+  startMpi();
+  int rank, size;
+  check(MPI_Comm_rank(MPI_COMM_WORLD, &rank));
+  check(MPI_Comm_size(MPI_COMM_WORLD, &size));
+  if (worldMade || comm != MPI_COMM_WORLD)
+    throw std::runtime_error(
+        "call mpi_split once, before the first World with distributed=True");
+  if (groups < 1 || size % groups != 0)
+    throw std::invalid_argument("mpi_split: the number of processes (" +
+                                std::to_string(size) + ") must be a multiple of " +
+                                "the number of groups (" + std::to_string(groups) +
+                                ")");
+  // consecutive ranks form a group, so a group stays on as few nodes as it can
+  int group = rank / (size / groups);
+  check(MPI_Comm_split(MPI_COMM_WORLD, group, rank, &comm));
+  return group;
 }
 
 bool distCudaAware() {
@@ -218,14 +258,14 @@ int distRank() {
   int r = 0, started;
   MPI_Initialized(&started);
   if (started)
-    MPI_Comm_rank(MPI_COMM_WORLD, &r);
+    MPI_Comm_rank(comm, &r);
   return r;
 }
 int distSize() {
   int p = 1, started;
   MPI_Initialized(&started);
   if (started)
-    MPI_Comm_size(MPI_COMM_WORLD, &p);
+    MPI_Comm_size(comm, &p);
   return p;
 }
 void distAbort(int code) {
@@ -237,13 +277,13 @@ void distAbort(int code) {
 }
 real distMax(real value) {
   real result;
-  check(MPI_Allreduce(&value, &result, 1, MPI_REAL_T, MPI_MAX, MPI_COMM_WORLD));
+  check(MPI_Allreduce(&value, &result, 1, MPI_REAL_T, MPI_MAX, comm));
   return result;
 }
 real distSum(real value) {
   // in double, so the sum over ranks adds no rounding of its own in fp32
   double v = value, result;
-  check(MPI_Allreduce(&v, &result, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD));
+  check(MPI_Allreduce(&v, &result, 1, MPI_DOUBLE, MPI_SUM, comm));
   return static_cast<real>(result);
 }
 
@@ -348,10 +388,10 @@ void HaloExchange::start(const Field& f) {
   checkCudaError(cudaStreamSynchronize(getCudaStream()));
   d.unpacking = false;
   int count = static_cast<int>(size);
-  check(MPI_Irecv(d.buf[2], count, MPI_REAL_T, d.down, 0, MPI_COMM_WORLD, &d.req[0]));
-  check(MPI_Irecv(d.buf[3], count, MPI_REAL_T, d.up, 1, MPI_COMM_WORLD, &d.req[1]));
-  check(MPI_Isend(d.buf[0], count, MPI_REAL_T, d.up, 0, MPI_COMM_WORLD, &d.req[2]));
-  check(MPI_Isend(d.buf[1], count, MPI_REAL_T, d.down, 1, MPI_COMM_WORLD, &d.req[3]));
+  check(MPI_Irecv(d.buf[2], count, MPI_REAL_T, d.down, 0, comm, &d.req[0]));
+  check(MPI_Irecv(d.buf[3], count, MPI_REAL_T, d.up, 1, comm, &d.req[1]));
+  check(MPI_Isend(d.buf[0], count, MPI_REAL_T, d.up, 0, comm, &d.req[2]));
+  check(MPI_Isend(d.buf[1], count, MPI_REAL_T, d.down, 1, comm, &d.req[3]));
   reset.posted = true;
 }
 
@@ -407,7 +447,7 @@ void gatherRows(const void* local,
     for (size_t p = 0; p < static_cast<size_t>(ncomp) * n.z; p++)
       check(MPI_Gatherv(src + (p * nyLocal + haloLo) * row, nOwned, rowType,
                         rank == 0 ? dst + p * plane : nullptr, counts.data(),
-                        displs.data(), rowType, 0, MPI_COMM_WORLD));
+                        displs.data(), rowType, 0, comm));
     MPI_Type_free(&rowType);
     return;
   }
@@ -421,7 +461,7 @@ void gatherRows(const void* local,
   // write per-rank files when the global array no longer fits in host memory.
   for (size_t p = 0; p < static_cast<size_t>(ncomp) * n.z; p++)
     check(MPI_Allreduce(MPI_IN_PLACE, dst + p * plane, static_cast<int>(plane),
-                        MPI_BYTE, MPI_BOR, MPI_COMM_WORLD));
+                        MPI_BYTE, MPI_BOR, comm));
 }
 
 void writeOvfRows(const Field& f,
@@ -446,7 +486,7 @@ void writeOvfRows(const Field& f,
             rows[i++] = static_cast<float>(
                 local[((static_cast<size_t>(c) * n.z + z) * nyLocal + y) * n.x + x]);
 
-    int code = MPI_File_open(MPI_COMM_WORLD, path.c_str(),
+    int code = MPI_File_open(comm, path.c_str(),
                              MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &fh);
     if (code != MPI_SUCCESS)
       throw std::runtime_error("cannot open " + path + ": " + mpiError(code));
@@ -480,7 +520,7 @@ void writeOvfRows(const Field& f,
   MPI_Type_free(&view);
   MPI_Type_free(&row);
   check(MPI_File_close(&fh));
-  check(MPI_Barrier(MPI_COMM_WORLD));  // the file is whole when any rank returns
+  check(MPI_Barrier(comm));  // the file is whole when any rank returns
 }
 
 #endif

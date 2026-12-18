@@ -124,6 +124,47 @@ def test_eight_ranks(case, tmp_path):
 
 
 @needs_mpirun
+@pytest.mark.parametrize("case, nproc, groups", [("sweep", 4, 2), ("sweep_one", 2, 2)])
+def test_groups_equal_single(case, nproc, groups, tmp_path, monkeypatch):
+    # one mpirun runs several simulations with other parameters (mpi_split)
+    env = launcher_env()
+    cmd = ["mpirun", "--oversubscribe", "-np", str(nproc), sys.executable, CASE_SCRIPT]
+    cmd += [case, str(tmp_path / "out.npz")]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stderr[-3000:]
+    monkeypatch.setattr(dist_case, "WORKDIR", str(tmp_path))
+    for g in range(groups):
+        split = np.load(tmp_path / f"out-g{g}.npz")
+        assert split["group"] == g and split["size"] == nproc // groups
+        single = dist_case.case_sweep(False, group=g)
+        assert np.array_equal(split["ovf_m"], single["ovf_m"])
+        error = np.max(np.abs(split["m"] - single["m"]))
+        assert error < 1e-5, error
+        assert np.allclose(split["energy"], single["energy"], rtol=1e-4, atol=0)
+    # the groups ran with other parameters
+    m0, m1 = (np.load(tmp_path / f"out-g{g}.npz")["m"] for g in (0, 1))
+    assert not np.allclose(m0, m1)
+
+
+@needs_mpirun
+def test_split_refusals(tmp_path):
+    env = launcher_env()
+    cmd = ["mpirun", "--oversubscribe", "-np", "3", sys.executable, CASE_SCRIPT]
+    cmd += ["split_refusals", str(tmp_path / "out.npz")]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, result.stderr[-3000:]
+    messages = np.load(tmp_path / "out.npz")
+    assert "must be a multiple" in str(messages["not_multiple"])
+    assert "before the first World" in str(messages["too_late"])
+
+
+def test_split_on_one_process():
+    from mumaxplus import mpi_split
+
+    assert mpi_split(1) == 0
+
+
+@needs_mpirun
 @pytest.mark.parametrize("nproc", [2, 4])
 def test_thermal_noise_statistics(nproc, tmp_path):
     # 3 x 6144 values per component: the standard deviation is known to about 1 %

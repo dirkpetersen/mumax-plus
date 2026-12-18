@@ -20,8 +20,18 @@ constexpr int HALO = 2;
 /** Start MPI if it is not started yet (MPI_Finalize then runs at exit).
  *  @throws std::runtime_error in a build without MPI under an MPI launcher. */
 void distInit();
-int distRank();
-int distSize();
+int distRank();  // rank in the group of this process (see distSplit)
+int distSize();  // processes in the group of this process
+
+/** Split the MPI processes into `groups` groups of equal size, each a separate
+ *  simulation: consecutive ranks form a group. Call it once, before the first
+ *  distributed World. Returns the group index of this process.
+ *  @throws std::invalid_argument if the process count is not a multiple. */
+int distSplit(int groups);
+#ifdef MUMAX_MPI
+#include <mpi.h>
+MPI_Comm distComm();  // the processes of one simulation (MPI_COMM_WORLD if not split)
+#endif
 /** Stop all ranks, so that an error on one rank does not hang the others. */
 void distAbort(int code);
 

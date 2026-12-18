@@ -416,7 +416,7 @@ class DistFFT {
     double t0 = distTiming() ? MPI_Wtime() : 0;
     checkMpi(MPI_Alltoallv(host ? hostSend.data() : dSend, isc.data(), isd.data(),
                            MPI_REAL_T, host ? hostRecv.data() : dRecv, irc.data(),
-                           ird.data(), MPI_REAL_T, MPI_COMM_WORLD));
+                           ird.data(), MPI_REAL_T, distComm()));
     if (distTiming())
       distTimers().alltoall += MPI_Wtime() - t0;
     // hostRecv is free again at the next event: the copy is before it

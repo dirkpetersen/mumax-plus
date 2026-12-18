@@ -11,6 +11,8 @@ PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
 #endif
   m.def("mpi_rank", &distRank, "rank of this process in a distributed run (0 if not)");
   m.def("mpi_size", &distSize, "number of processes in a distributed run (1 if not)");
+  m.def("mpi_split", &distSplit, py::arg("groups"),
+        "split the processes into groups, one simulation each; returns the group");
   m.def("mpi_abort", &distAbort, py::arg("code"), "stop all processes of the run");
   m.def(
       "gpu_memory_pool",

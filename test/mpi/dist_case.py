@@ -11,7 +11,15 @@ import sys
 
 import numpy as np
 
-from mumaxplus import Ferromagnet, FieldQuantity, Grid, StrayField, World, _cpp
+from mumaxplus import (
+    Ferromagnet,
+    FieldQuantity,
+    Grid,
+    StrayField,
+    World,
+    _cpp,
+    mpi_split,
+)
 
 WORKDIR = "."  # where cases write files
 
@@ -202,6 +210,49 @@ def case_ovf(distributed):
     return result
 
 
+def case_sweep(distributed, groups=2, group=None):
+    # one mpirun, several simulations: the group selects the parameters
+    if distributed:
+        group = mpi_split(groups)
+    world = World((3e-9, 3e-9, 3e-9), distributed=distributed)
+    n = (24, 17, 2)
+    m = Ferromagnet(world, Grid(n), name="sweep")  # demag on
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.alpha = 0.1
+    m.ku1 = 2e5 * (1 + group)
+    m.anisU = (0, 0.3, 1)
+    m.magnetization = random_m((n[2], n[1], n[0]), seed=1 + group)
+    path = os.path.join(WORKDIR, f"sweep-{group}.ovf")  # the group in the file name
+    m.magnetization.save_ovf(path)
+    with open(path, "rb") as f:
+        ovf = np.frombuffer(f.read(), dtype=np.uint8)
+    world.timesolver.timestep = 1e-13  # fixed: the demag is not bitwise equal
+    world.timesolver.adaptive_timestep = False
+    world.timesolver.steps(20)
+    return {
+        "group": np.array(group),
+        "size": np.array(_cpp.mpi_size()),
+        "ovf_m": ovf,
+        "m": m.magnetization(),
+        "energy": np.array(m.total_energy()),
+    }
+
+
+def case_split_refusals(distributed):
+    whats = {}
+    try:
+        mpi_split(2)  # 3 processes
+    except ValueError as e:
+        whats["not_multiple"] = str(e)
+    World((1e-9, 1e-9, 1e-9), distributed=distributed)
+    try:
+        mpi_split(3)
+    except RuntimeError as e:
+        whats["too_late"] = str(e)
+    return {k: np.array(v) for k, v in whats.items()}
+
+
 def case_minimize(distributed):
     world = World((2e-9, 2e-9, 2e-9), distributed=distributed)
     m = magnet(world, (24, 19, 2))
@@ -329,6 +380,12 @@ CASES = {
     "more_terms": case_more_terms,
     "thermal": case_thermal,
     "minimize": case_minimize,
+    "sweep": case_sweep,
+    # groups of one process; mpi_size() is 1 before MPI starts: ask the launcher
+    "sweep_one": lambda d: case_sweep(
+        d, groups=int(os.environ["OMPI_COMM_WORLD_SIZE"]) if d else 1
+    ),
+    "split_refusals": case_split_refusals,
     "magnetoelastic_rigid": case_magnetoelastic_rigid,
     "elastic_evolve": case_elastic_evolve,
     "elastic_evolve_pbc": lambda d: case_elastic_evolve(d, pbc=True),
@@ -342,5 +399,8 @@ def run(case, distributed):
 if __name__ == "__main__":
     WORKDIR = os.path.dirname(sys.argv[2])
     result = run(sys.argv[1], True)
-    if _cpp.mpi_rank() == 0:
-        np.savez(sys.argv[2], **result)
+    if _cpp.mpi_rank() == 0:  # rank 0 of each group with mpi_split
+        out = sys.argv[2]
+        if "group" in result:
+            out = out.replace(".npz", f"-g{result['group']}.npz")
+        np.savez(out, **result)

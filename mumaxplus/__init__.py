@@ -130,6 +130,31 @@ FP_PRECISION = {1: "SINGLE", 2: "DOUBLE"}.get(
 mpi_rank = _cpp.mpi_rank  # rank of this process in a distributed run (0 if not)
 mpi_size = _cpp.mpi_size  # number of processes in a distributed run (1 if not)
 
+
+def mpi_split(groups):
+    """Split the processes of an MPI run into groups, one simulation each.
+
+    Use it for parameter sweeps: ``mpirun -np 8`` with ``mpi_split(4)`` runs 4
+    simulations, each on 2 processes. Consecutive ranks form a group. After the
+    call, :func:`mpi_rank` and :func:`mpi_size` refer to the group, and a World
+    with ``distributed=True`` uses only the processes of its group. Call it once,
+    before the first World with ``distributed=True``.
+
+    Parameters
+    ----------
+    groups : int
+        The number of groups. The number of processes must be a multiple of it.
+
+    Returns
+    -------
+    int
+        The group of this process, from 0 to ``groups - 1``. Use it to select
+        the parameters of the simulation and to make file names that differ per
+        group.
+    """
+    return _cpp.mpi_split(groups)
+
+
 __all__ = [
     "_cpp",
     "Altermagnet",
@@ -154,5 +179,6 @@ __all__ = [
     "FP_PRECISION",
     "mpi_rank",
     "mpi_size",
+    "mpi_split",
 ]
 __version__ = "1.2.2+dp2"

@@ -167,6 +167,45 @@ Example
 exchange, demag and anisotropy, a pulse in a strip and absorbing edges. It runs
 on one process or on N, and writes OVF snapshots with ``save_ovf``.
 
+Parameter sweeps
+----------------
+
+One ``mpirun`` can run several simulations at the same time, for example the
+same magnet with different parameters. ``mpi_split(n)`` divides the processes
+into ``n`` groups of equal size, and returns the group of this process (0 to
+``n - 1``). Each group is one simulation. Call it once, before the first world
+with ``distributed=True``:
+
+.. code-block:: python
+
+   from mumaxplus import World, mpi_split
+
+   group = mpi_split(4)
+   ku1 = [1e5, 2e5, 4e5, 8e5][group]
+   world = World(cellsize, distributed=True)
+
+.. code-block:: bash
+
+   mpirun -np 8 python sweep.py   # 4 simulations on 2 processes each
+
+Rules:
+
+- The number of processes must be a multiple of ``n``. Consecutive ranks form a
+  group: ranks 0 and 1 are group 0, ranks 2 and 3 are group 1, and so on.
+- After the split, ``mpi_rank()`` and ``mpi_size()`` give the rank and the size
+  in the group. The collective calls are collective in the group only.
+- Each process keeps the GPU of its rank on the node, as without groups. Start
+  one process per GPU.
+- Each group writes its own files: put the group in the file names, for example
+  ``save_ovf(f"m_group{group}.ovf")``. If two groups use the same name, they
+  write the same file.
+- A group of one process gives a normal world on one GPU.
+- An error that a script does not catch stops all groups.
+- The thermal noise depends on the rank in the group. Groups with the same
+  ``thermal_seed`` get the same noise. Give each group its own seed if needed.
+
+:file:`examples/distributed_sweep.py` is a short example.
+
 Speed-up and clusters
 ---------------------
 
