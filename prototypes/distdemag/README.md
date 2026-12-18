@@ -241,7 +241,9 @@ Benchmark. `test/mpi/bench_distributed.py` runs exchange, demag, uniaxial
 anisotropy and a bias field with a fixed time step, and prints the time per
 step, split into halo exchange, demag (FFT, kernel product
 and all-to-all), the all-to-all alone, and the rest. The timers wait for the GPU,
-so they make the run a little slower. Each column is the maximum over the
+so they make the run a little slower. The all-to-all column is the time in the
+MPI calls only: the GPU does FFTs of the other components while they run, and
+the copies to and from the host are on the GPU stream. Each column is the maximum over the
 ranks. Strong scaling keeps the grid; weak scaling multiplies ny by the number of
 ranks. A failed run (for example out of memory) is shown as FAILED, and the
 driver goes on with the next process count.

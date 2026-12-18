@@ -6,6 +6,7 @@
 // Without MUMAX_MPI (the default build) there is one rank and no MPI call.
 
 #include <cstddef>
+#include <memory>
 #include <string>
 
 #include "datatypes.hpp"
@@ -66,6 +67,27 @@ real distSum(real value);
 /** Copy the owned rows next to the halo rows of the neighbours of every
  *  component of a field of a split system. No-op for an unsplit system. */
 void exchangeHalo(const Field&);
+
+/** A halo exchange in two parts, so that work that does not read the halo rows
+ *  can run while the rows are in transit: start() packs the rows and posts the
+ *  messages, finish() waits and writes the halo rows. Keeps its buffers for the
+ *  next exchange. Both are no-ops for an unsplit system. */
+class HaloExchange {
+ public:
+  HaloExchange();
+  ~HaloExchange();  // waits for messages in transit, does not write the field
+  HaloExchange(const HaloExchange&) = delete;
+  HaloExchange& operator=(const HaloExchange&) = delete;
+  /** Finishes an exchange in transit, then starts one for f. f must stay
+   *  alive and its owned rows unchanged until finish(). */
+  void start(const Field& f);
+  void finish();
+  bool active() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
 
 /** Copy rows [y0, y0 + nyLocal) of a global [ncomp][z][y][x] array to a local
  *  array (rows taken modulo ny, for periodic halos). */

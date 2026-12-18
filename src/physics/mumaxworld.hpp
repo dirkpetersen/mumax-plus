@@ -134,7 +134,9 @@ class MumaxWorld : public World {
           "supported yet)");
 
     // Create the magnet and add it to this world
-    auto mag = std::make_unique<T>(this, grid, name, geometry, regions);
+    // moved, so that no copy of a whole-grid buffer stays during the kernel build
+    auto mag = std::make_unique<T>(this, grid, name, std::move(geometry),
+                                   std::move(regions));
     T* raw = mag.get();
 
     container[name] = std::move(mag);

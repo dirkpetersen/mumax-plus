@@ -26,7 +26,7 @@ Antiferromagnet::Antiferromagnet(MumaxWorld* world,
                                  std::string name,
                                  GpuBuffer<bool> geometry,
                                  GpuBuffer<unsigned int> regions)
-    : Antiferromagnet(std::make_shared<System>(world, grid, geometry, regions), name) {}
+    : Antiferromagnet(std::make_shared<System>(world, grid, std::move(geometry), std::move(regions)), name) {}
 
 const Ferromagnet* Antiferromagnet::sub1() const {
   return &sub1_;

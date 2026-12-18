@@ -438,6 +438,9 @@ pixi<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </
 pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>mpirun<span class="w"> </span>-n<span class="w"> </span><span class="m">2</span><span class="w"> </span>python<span class="w"> </span>examples/distributed_spinwaves.py
 </pre></div>
 </div>
+<p>V100 and older GPUs are not supported by CUDA 13: use the environments
+<code class="docutils literal notranslate"><span class="pre">cuda12</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi-cuda12</span></code> in place of the default and <code class="docutils literal notranslate"><span class="pre">mpi</span></code>, for example
+<code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">-e</span> <span class="pre">mpi-cuda12</span> <span class="pre">build</span></code>.</p>
 <p>Run your own scripts with <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">python</span> <span class="pre">myscript.py</span></code>, or open a shell in
 the environment with <code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">shell</span></code>. Keep your scripts in a folder of their
 own, for example <code class="docutils literal notranslate"><span class="pre">mumax-plus/work/</span></code>: in the top folder of the clone,

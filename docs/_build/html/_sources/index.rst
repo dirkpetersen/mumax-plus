@@ -57,7 +57,19 @@ Save this as ``sp4.py`` and run ``python sp4.py`` in the same venv:
    print("<m> after 1 ns:", magnet.magnetization.average())
 
 It runs in some seconds and prints an average magnetization of about
-``[-0.98, 0.13, 0.04]``. The `examples
+``[-0.98, 0.13, 0.04]``.
+
+.. note::
+
+   This runs on **one GPU**. mumax⁺ does not spread a run over more GPUs by
+   itself. For more GPUs, build mumax⁺ with MPI (``pixi run -e mpi build``, see
+   :doc:`install`; the pip wheels have no MPI), make the world with
+   ``World(..., distributed=True)``, and start one process per GPU, for example
+   ``mpirun -n 2 python sp4.py``. The grid is then split along y over the
+   processes. A problem as small as this one does not run faster on more GPUs:
+   see :doc:`distributed`.
+
+The `examples
 <https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples>`_ folder
 and the :doc:`tutorials <tutorial>` show more.
 

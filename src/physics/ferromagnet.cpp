@@ -93,8 +93,8 @@ Ferromagnet::Ferromagnet(MumaxWorld* world,
                          GpuBuffer<unsigned int> regions)
     : Ferromagnet(std::make_shared<System>(world,
                                            grid,
-                                           geometry,
-                                           regions,
+                                           std::move(geometry),
+                                           std::move(regions),
                                            world->distributed()),
                   name) {}
 

@@ -2,6 +2,7 @@
 
 #include "field.hpp"
 #include "magnet.hpp"
+#include "pinnedallocator.hpp"
 #include "strayfielddist.hpp"
 #include "strayfieldkernel.hpp"
 #include "system.hpp"
@@ -41,6 +42,7 @@ Field StrayFieldDistExecutor::exec() const {
 
 #include <algorithm>
 #include <climits>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -233,6 +235,7 @@ class DistFFT {
           cufftPlanMany(&planY, 1, ny, ny, stride, 1, ny, stride, 1, C2C, stride));
       checkCufft(cufftSetStream(planY, getCudaStream()));
     }
+    checkCudaError(cudaEventCreateWithFlags(&ready, cudaEventDisableTiming));
     c1 = GpuBuffer<complex>(static_cast<size_t>(stage1));
     if (!distCudaAware()) {  // CUDA-aware MPI sends GPU buffers directly
       long maxBuf = std::max(stage1, slab);
@@ -242,6 +245,8 @@ class DistFFT {
   }
 
   ~DistFFT() {
+    // the last host to GPU copy can still read hostRecv
+    cudaStreamSynchronize(getCudaStream());
     // the same conditions as at creation: a plan handle of 0 can be valid
     if (nyl > 0)
       cufftDestroy(plan1F);
@@ -249,26 +254,29 @@ class DistFFT {
       cufftDestroy(plan1B);
     if (hasPlanY())
       cufftDestroy(planY);
+    cudaEventDestroy(ready);
   }
 
   DistFFT(const DistFFT&) = delete;
   DistFFT& operator=(const DistFFT&) = delete;
 
-  // real [nyl][pz][px] (padded in z and x) -> complex [py][pz][nxs].
-  void forward(real* in, complex* out, complex* packed) {
-    if (nyl > 0)
-      checkCufft(execR2C(plan1F, in, c1.get()));
+  // n real inputs -> n complex outputs [py][pz][nxs] at out + c * slab.
+  // fill(c) writes input c to `in` [nyl][pz][px] (padded in z and x). The
+  // all-to-all of c runs while the GPU does the local FFT of c + 1 and the y
+  // FFT of c - 1: no extra buffers.
+  void forward(int n, const std::function<void(int)>& fill, real* in, complex* out,
+               complex* packed) {
+    auto local = [&](int c) {
+      fill(c);
+      if (nyl > 0)
+        checkCufft(execR2C(plan1F, in, c1.get()));
+    };
     // block for rank s: [nyl][pz][xc of s]
     std::vector<long> sc(P), sd(P), rc(P), rd(P);
     long pos = 0;
     for (int s = 0; s < P; s++) {
       sc[s] = static_cast<long>(nyl) * pz * xcCount[s];
       sd[s] = pos;
-      if (sc[s] > 0)
-        checkCudaError(cudaMemcpy2D(
-            packed + pos, xcCount[s] * sizeof(complex), c1.get() + xcStart[s],
-            pxc * sizeof(complex), xcCount[s] * sizeof(complex),
-            static_cast<size_t>(nyl) * pz, cudaMemcpyDeviceToDevice));
       pos += sc[s];
     }
     // from rank q: [rows of q][pz][nxs], in row order -> first rows of out
@@ -278,18 +286,48 @@ class DistFFT {
       rd[q] = rpos;
       rpos += rc[q];
     }
-    alltoallv(packed, pos, sc, sd, out, rpos, rc, rd);
-    if (slab > rpos)  // y padding
-      checkCudaError(cudaMemset(out + rpos, 0, (slab - rpos) * sizeof(complex)));
-    if (hasPlanY())
-      checkCufft(execC2C(planY, out, out, CUFFT_FORWARD));
+    auto yfft = [&](int c) {
+      complex* o = out + c * slab;
+      if (slab > rpos)  // y padding
+        checkCudaError(cudaMemsetAsync(o + rpos, 0, (slab - rpos) * sizeof(complex),
+                                       getCudaStream()));
+      if (hasPlanY())
+        checkCufft(execC2C(planY, o, o, CUFFT_FORWARD));
+    };
+    local(0);
+    for (int c = 0; c < n; c++) {
+      for (int s = 0; s < P; s++)
+        if (sc[s] > 0)
+          checkCudaError(cudaMemcpy2DAsync(
+              packed + sd[s], xcCount[s] * sizeof(complex), c1.get() + xcStart[s],
+              pxc * sizeof(complex), xcCount[s] * sizeof(complex),
+              static_cast<size_t>(nyl) * pz, cudaMemcpyDeviceToDevice,
+              getCudaStream()));
+      alltoallv(packed, pos, sc, sd, out + c * slab, rpos, rc, rd, [&] {
+        if (c + 1 < n)
+          local(c + 1);
+        if (c > 0)
+          yfft(c - 1);
+      });
+    }
+    yfft(n - 1);
   }
 
-  // complex [py][pz][nxs] -> real [nylOut][pz][px], unscaled. `in` is
-  // overwritten. Rank q gets rows oy + outStart[q] ... of the result.
-  void backward(complex* in, real* out, complex* packed, int oy) {
-    if (hasPlanY())
-      checkCufft(execC2C(planY, in, in, CUFFT_INVERSE));
+  // n complex inputs [py][pz][nxs] at in + c * slab, overwritten -> drain(c)
+  // reads output c, real [nylOut][pz][px] unscaled, from `out`. Rank q gets
+  // rows oy + outStart[q] ... of the result. The all-to-all of c runs while
+  // the GPU does the y FFT of c + 1 and the local FFT and drain of c - 1.
+  void backward(int n, complex* in, real* out, complex* packed, int oy,
+                const std::function<void(int)>& drain) {
+    auto yfft = [&](int c) {
+      if (hasPlanY())
+        checkCufft(execC2C(planY, in + c * slab, in + c * slab, CUFFT_INVERSE));
+    };
+    auto local = [&](int c) {
+      if (nylOut > 0)
+        checkCufft(execC2R(plan1B, c1.get(), out));
+      drain(c);
+    };
     std::vector<long> sc(P), sd(P), rc(P), rd(P);
     long rpos = 0, spos = 0;
     for (int q = 0; q < P; q++) {
@@ -302,23 +340,35 @@ class DistFFT {
       rd[s] = rpos;
       rpos += rc[s];
     }
-    // only the output rows oy ... are sent
-    alltoallv(in + static_cast<long>(oy) * pz * nxs, spos, sc, sd, packed, rpos, rc,
-              rd);
-    for (int s = 0; s < P; s++)
-      if (rc[s] > 0)
-        checkCudaError(
-            cudaMemcpy2D(c1.get() + xcStart[s], pxc * sizeof(complex), packed + rd[s],
-                         xcCount[s] * sizeof(complex), xcCount[s] * sizeof(complex),
-                         static_cast<size_t>(nylOut) * pz, cudaMemcpyDeviceToDevice));
-    if (nylOut > 0)
-      checkCufft(execC2R(plan1B, c1.get(), out));
+    yfft(0);
+    for (int c = 0; c < n; c++) {
+      // only the output rows oy ... are sent
+      alltoallv(in + c * slab + static_cast<long>(oy) * pz * nxs, spos, sc, sd, packed,
+                rpos, rc, rd, [&] {
+                  if (c > 0)
+                    local(c - 1);
+                  if (c + 1 < n)
+                    yfft(c + 1);
+                });
+      for (int s = 0; s < P; s++)
+        if (rc[s] > 0)
+          checkCudaError(cudaMemcpy2DAsync(
+              c1.get() + xcStart[s], pxc * sizeof(complex), packed + rd[s],
+              xcCount[s] * sizeof(complex), xcCount[s] * sizeof(complex),
+              static_cast<size_t>(nylOut) * pz, cudaMemcpyDeviceToDevice,
+              getCudaStream()));
+    }
+    local(n - 1);
   }
 
  private:
   bool hasPlanY() const { return py > 1 && nxs > 0; }
 
-  // All-to-all of complex values with counts and displacements per rank.
+  // All-to-all of complex values with counts and displacements per rank. The
+  // GPU work before the call fills dSend; overlap() queues GPU work that runs
+  // during the MPI call and must not touch dSend or dRecv. The own block is
+  // copied on the GPU. All copies are on the stream: work queued after the
+  // call sees dRecv.
   void alltoallv(const complex* dSend,
                  long nSend,
                  const std::vector<long>& sc,
@@ -326,7 +376,8 @@ class DistFFT {
                  complex* dRecv,
                  long nRecv,
                  const std::vector<long>& rc,
-                 const std::vector<long>& rd) {
+                 const std::vector<long>& rd,
+                 const std::function<void()>& overlap) {
     std::vector<int> isc, isd, irc, ird;
     for (int r = 0; r < P; r++) {
       for (long v : {sc[r], sd[r], rc[r], rd[r]})
@@ -338,34 +389,45 @@ class DistFFT {
       irc.push_back(2 * rc[r]);
       ird.push_back(2 * rd[r]);
     }
-    DistTimer timer(distTimers().alltoall);
-    if (distCudaAware()) {
-      // the own block on the GPU: some MPI libraries copy it with a host memcpy
-      if (sc[rank] > 0)
-        checkCudaError(cudaMemcpy(dRecv + rd[rank], dSend + sd[rank],
-                                  sc[rank] * sizeof(complex),
-                                  cudaMemcpyDeviceToDevice));
-      isc[rank] = irc[rank] = 0;
-      // cuFFT and the copies run on the GPU without a host wait
-      checkCudaError(cudaDeviceSynchronize());
-      checkMpi(MPI_Alltoallv(dSend, isc.data(), isd.data(), MPI_REAL_T, dRecv,
-                             irc.data(), ird.data(), MPI_REAL_T, MPI_COMM_WORLD));
-      return;
-    }
-    if (nSend > 0)
-      checkCudaError(cudaMemcpy(hostSend.data(), dSend, nSend * sizeof(complex),
-                                cudaMemcpyDeviceToHost));
-    checkMpi(MPI_Alltoallv(hostSend.data(), isc.data(), isd.data(), MPI_REAL_T,
-                           hostRecv.data(), irc.data(), ird.data(), MPI_REAL_T,
-                           MPI_COMM_WORLD));
-    if (nRecv > 0)
-      checkCudaError(cudaMemcpy(dRecv, hostRecv.data(), nRecv * sizeof(complex),
-                                cudaMemcpyHostToDevice));
+    isc[rank] = irc[rank] = 0;
+    cudaStream_t stream = getCudaStream();
+    if (sc[rank] > 0)
+      checkCudaError(cudaMemcpyAsync(dRecv + rd[rank], dSend + sd[rank],
+                                     sc[rank] * sizeof(complex),
+                                     cudaMemcpyDeviceToDevice, stream));
+    bool host = !distCudaAware();
+    // the blocks of the other ranks, which lie before and after the own block
+    auto copy = [&](complex* dst, const complex* src, long own, long count, long n,
+                    cudaMemcpyKind kind) {
+      if (own > 0)
+        checkCudaError(
+            cudaMemcpyAsync(dst, src, own * sizeof(complex), kind, stream));
+      long end = own + count;
+      if (n > end)
+        checkCudaError(cudaMemcpyAsync(dst + end, src + end,
+                                       (n - end) * sizeof(complex), kind, stream));
+    };
+    if (host)
+      copy(hostSend.data(), dSend, sd[rank], sc[rank], nSend, cudaMemcpyDeviceToHost);
+    checkCudaError(cudaEventRecord(ready, stream));
+    overlap();
+    checkCudaError(cudaEventSynchronize(ready));
+    // MPI time only: a DistTimer waits for the GPU, which ends the overlap
+    double t0 = distTiming() ? MPI_Wtime() : 0;
+    checkMpi(MPI_Alltoallv(host ? hostSend.data() : dSend, isc.data(), isd.data(),
+                           MPI_REAL_T, host ? hostRecv.data() : dRecv, irc.data(),
+                           ird.data(), MPI_REAL_T, MPI_COMM_WORLD));
+    if (distTiming())
+      distTimers().alltoall += MPI_Wtime() - t0;
+    // hostRecv is free again at the next event: the copy is before it
+    if (host)
+      copy(dRecv, hostRecv.data(), rd[rank], rc[rank], nRecv, cudaMemcpyHostToDevice);
   }
 
   cufftHandle plan1F = 0, plan1B = 0, planY = 0;
+  cudaEvent_t ready;  // the send data of an all-to-all is on the GPU or host
   GpuBuffer<complex> c1;
-  std::vector<complex> hostSend, hostRecv;
+  PinnedVector<complex> hostSend, hostRecv;  // page-locked: faster copies
 };
 
 }  // namespace
@@ -434,13 +496,13 @@ Field StrayFieldDistExecutor::exec() const {
           Grid(int3{d.px, fk.nyl, d.pz},
                d.kernelGrid.origin() + int3{0, fk.rowStart[fk.rank], 0}),
           magnet_->world(), order_, eps_, switchingradius_));
-    for (int c = 0; c < d.nk; c++) {
+    auto fill = [&](int c) {
       if (fk.nyl > 0)
         cudaLaunch(static_cast<int>(nK), k_kernelRows, r.get(),
                    static_cast<const real*>(part->field().device_ptr(c)), nK, fk.nyl,
                    d.pz, d.px);
-      fk.forward(r.get(), d.kfft.get() + c * fk.slab, packed.get());
-    }
+    };
+    fk.forward(d.nk, fill, r.get(), d.kfft.get(), packed.get());
   }
   if (!d.kernelDone) {
     // give the scratch memory of the kernel build back to the GPU
@@ -454,13 +516,15 @@ Field StrayFieldDistExecutor::exec() const {
   GpuBuffer<real> r(static_cast<size_t>(std::max(1L, nPad)));
   GpuBuffer<complex> packed(static_cast<size_t>(std::max(fft.stage1, fft.slab)));
   GpuBuffer<complex> mf(static_cast<size_t>(3 * fft.slab));
-  CuField m = mag->magnetization()->field().cu();
+  // owned rows only: the halo exchange of m can still be in transit
+  CuField m = mag->magnetization()->fieldOwnedRows().cu();
   CuParameter msat = mag->msat.cu();
-  for (int c = 0; c < 3; c++) {
-    cudaLaunch(static_cast<int>(nPad), k_padSplit, r.get(), m, msat, c, nPad,
-               s.haloLo(), d.pz, d.px);
-    fft.forward(r.get(), mf.get() + c * fft.slab, packed.get());
-  }
+  auto fill = [&](int c) {
+    if (nPad > 0)  // a rank can own no rows of a small grid
+      cudaLaunch(static_cast<int>(nPad), k_padSplit, r.get(), m, msat, c, nPad,
+                 s.haloLo(), d.pz, d.px);
+  };
+  fft.forward(3, fill, r.get(), mf.get(), packed.get());
   if (fft.slab > 0)
     cudaLaunch(static_cast<int>(fft.slab), k_applyKernel, mf.get(),
                static_cast<const complex*>(d.kfft.get()), fft.slab, d.nk);
@@ -469,12 +533,12 @@ Field StrayFieldDistExecutor::exec() const {
   real scale = -MU0 / (static_cast<real>(d.px) * d.py * d.pz);
   Field h(system_, 3, 0.0);
   long nH = static_cast<long>(nOwned) * d.size.z * d.size.x;
-  for (int c = 0; c < 3; c++) {
-    fft.backward(mf.get() + c * fft.slab, r.get(), packed.get(), d.py - d.size.y);
+  auto drain = [&](int c) {
     cudaLaunch(static_cast<int>(nH), k_unpadSplit, h.cu(),
                static_cast<const real*>(r.get()), c, nH, s.haloLo(), nOwned, d.pz, d.px,
                scale);
-  }
+  };
+  fft.backward(3, mf.get(), r.get(), packed.get(), d.py - d.size.y, drain);
   return h;
 }
 

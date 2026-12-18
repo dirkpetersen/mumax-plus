@@ -120,13 +120,16 @@ Limits
 ------
 
 - Each process must own 2 rows (y) of the magnet or more.
-- The halo rows go through host memory, not directly from GPU to GPU.
+- Without CUDA-aware MPI, the halo rows and the demag data go through host
+  memory. With Open MPI and UCX, set ``OMPI_MCA_pml=ucx`` so that they go
+  from GPU to GPU.
 - ``save_ovf`` needs a file system that all processes share, and the
   directory of the file must exist.
 - ``save_ovf`` writes little-endian data; the processes must run on
   little-endian machines (x86-64 and ARM are).
-- Other features (for example spin-transfer torque or temperature) are not
-  refused, but are not tested against a run on one process yet.
+- Spin-transfer torque, cubic anisotropy and temperature are tested against
+  a run on one process (temperature by its statistics). Other features are
+  not refused, but are not tested that way yet.
 - The OVF file is float32 (Binary 4), also in a double precision build.
 
 Example
@@ -135,3 +138,19 @@ Example
 :file:`examples/distributed_spinwaves.py` runs spin waves in a thin film with
 exchange, demag and anisotropy, a pulse in a strip and absorbing edges. It runs
 on one process or on N, and writes OVF snapshots with ``save_ovf``.
+
+Speed-up and clusters
+---------------------
+
+:file:`examples/distributed_scaling.py` runs the same grid on 1, 2, 4 and 8
+GPUs and prints the time per step, the speed-up and the efficiency::
+
+   pixi run -e mpi python examples/distributed_scaling.py --np 1,2,4,8
+
+The grid must be large (the default is 4096 x 4096 x 16): a small grid does
+not speed up, because the data exchange then costs more than the computation.
+The best layout is one node with all its GPUs, connected by NVLink.
+
+- Slurm: :file:`examples/distributed_scaling.slurm` (one node, 8 GPUs).
+- Run:ai and other Kubernetes clusters: :file:`examples/runai.md`, with a
+  build on a shared volume or the container image of the :file:`Dockerfile`.

@@ -15,8 +15,18 @@
 #include "zeeman.hpp"
 
 Field evalEffectiveField(const Ferromagnet* magnet) {
-  // there will probably be exchange, otherwise safely initialized as 0
-  Field h = evalExchangeField(magnet);
+  // In a split system the demag goes first: it reads only the owned rows of m,
+  // so it runs while the halo rows are in transit. The sum then starts with it
+  // (other rounding than one process, like the distributed demag itself).
+  bool demagFirst = magnet->system()->isSplit() && !demagFieldAssuredZero(magnet);
+  Field h;
+  if (demagFirst) {
+    h = evalDemagField(magnet);
+    h += evalExchangeField(magnet);
+  } else {
+    // there will probably be exchange, otherwise safely initialized as 0
+    h = evalExchangeField(magnet);
+  }
   if (!anisotropyAssuredZero(magnet)) {
     h += evalAnisotropyField(magnet);
   }
@@ -26,7 +36,7 @@ Field evalEffectiveField(const Ferromagnet* magnet) {
   if (!inhomoDmiAssuredZero(magnet)) {
     h += evalDmiField(magnet);
   }
-  if (!demagFieldAssuredZero(magnet)) {
+  if (!demagFirst && !demagFieldAssuredZero(magnet)) {
     h += evalDemagField(magnet);
   }
   if (!magnetoelasticAssuredZero(magnet)) {

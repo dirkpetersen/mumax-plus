@@ -79,6 +79,48 @@ def case_evolve(distributed, pbc=False):
     }
 
 
+def case_more_terms(distributed):
+    # cubic anisotropy and Zhang-Li spin-transfer torque (a stencil of m), then
+    # a run with both
+    n = (22, 17, 3)
+    world = World((2e-9, 2.5e-9, 3e-9), distributed=distributed)
+    m = magnet(world, n)
+    m.msat = 800e3
+    m.aex = 13e-12
+    m.alpha = 0.05
+    m.kc1 = -3e4
+    m.kc2 = 1e4
+    m.anisC1 = (1, 0, 0)
+    m.anisC2 = (0, 1, 0)
+    m.xi = 0.1
+    m.pol = 0.5
+    m.jcur = (1e11, 3e10, 0)
+    m.magnetization = random_m((n[2], n[1], n[0]), seed=3)
+    result = {
+        "h_anis": m.anisotropy_field(),
+        "stt": m.spin_transfer_torque(),
+        "torque": m.torque(),
+    }
+    world.timesolver.adaptive_timestep = False
+    world.timesolver.timestep = 2e-14
+    world.timesolver.steps(30)
+    result["m"] = m.magnetization()
+    return result
+
+
+def case_thermal(distributed):
+    # the noise differs per process: compare its statistics, not its values
+    n = (64, 48, 2)
+    world = World((2e-9, 2e-9, 2e-9), distributed=distributed)
+    m = magnet(world, n)
+    m.msat = 800e3
+    m.alpha = 0.1
+    m.temperature = 300
+    world.timesolver.timestep = 1e-13
+    noise = m.thermal_noise()
+    return {"std": noise.std(axis=(1, 2, 3)), "mean": noise.mean(axis=(1, 2, 3))}
+
+
 def case_demag(distributed, size=(20, 13, 3), pbc=False):
     kwargs = {}
     if pbc:
@@ -284,6 +326,8 @@ CASES = {
     "evolve_demag": case_evolve_demag,
     "demag_narrow": lambda d: case_demag(d, size=(2, 12, 1)),
     "ovf": case_ovf,
+    "more_terms": case_more_terms,
+    "thermal": case_thermal,
     "minimize": case_minimize,
     "magnetoelastic_rigid": case_magnetoelastic_rigid,
     "elastic_evolve": case_elastic_evolve,

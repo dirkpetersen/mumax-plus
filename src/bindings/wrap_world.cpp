@@ -38,7 +38,8 @@ auto add_magnet(MumaxWorld* world,
     regions =
         GpuBuffer<unsigned int>(buf.size, reinterpret_cast<unsigned int*>(buf.ptr));
   }
-  return (world->*addFunc)(grid, geometry, regions, name);
+  // moved, not copied: these can be as large as the whole grid
+  return (world->*addFunc)(grid, std::move(geometry), std::move(regions), name);
 }
 
 void wrap_world(py::module& m) {

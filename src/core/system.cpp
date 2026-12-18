@@ -24,8 +24,8 @@ System::System(const World* world,
     : grid_(grid),
       globalGrid_(grid),
       world_(world),
-      geometry_(geometry),
-      regions_(regions) {
+      geometry_(std::move(geometry)),
+      regions_(std::move(regions)) {
   // shortcut: cell indices are 32-bit int, upgrade to 64-bit indices for
   // systems (also padded demag grids) of 2^31 cells or more. Checked in two
   // steps so that the product itself cannot overflow.
@@ -35,24 +35,24 @@ System::System(const World* world,
         "The grid has too many cells: the number of cells (including the padded "
         "grid of the demag calculation) must be smaller than 2^31");
   }
-  if (geometry.size() != 0 && geometry.size() != grid_.ncells()) {
+  if (geometry_.size() != 0 && geometry_.size() != grid_.ncells()) {
     throw std::runtime_error(
         "The size of the geometry buffer does not match the size of the "
         "system.");
   }
-  if (regions.size() != 0 && regions.size() != grid_.ncells()) {
+  if (regions_.size() != 0 && regions_.size() != grid_.ncells()) {
     throw std::runtime_error(
         "The size of the region buffer does not match the size of the "
         "system.");
   }
-  if (regions.size() != 0) {
+  if (regions_.size() != 0) {
     // Filter out unique region indices
-    std::vector<unsigned int> regionsVec = regions.getData();
+    std::vector<unsigned int> regionsVec = regions_.getData();
     std::set<unsigned int> uni(regionsVec.begin(),
                                regionsVec.end());  // The order is of no importance
     uniqueRegions = std::vector<unsigned int>(uni.begin(), uni.end());
   }
-  if (geometry.size() != 0) {
+  if (geometry_.size() != 0) {
     std::vector<bool> v = geometry_.getData();
     cellsInGeo_ = grid_.ncells() - std::count(v.begin(), v.end(), false);
   } else {

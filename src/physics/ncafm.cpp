@@ -28,7 +28,7 @@ NcAfm::NcAfm(MumaxWorld* world,
              std::string name,
              GpuBuffer<bool> geometry,
              GpuBuffer<unsigned int> regions)
-    : NcAfm(std::make_shared<System>(world, grid, geometry, regions), name) {}
+    : NcAfm(std::make_shared<System>(world, grid, std::move(geometry), std::move(regions)), name) {}
 
 const Ferromagnet* NcAfm::sub1() const {
   return &sub1_;

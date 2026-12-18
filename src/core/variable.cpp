@@ -18,7 +18,7 @@ Variable::Variable(std::shared_ptr<const System> system,
 }
 
 Variable::~Variable() {
-  delete field_;
+  delete field_;  // ~HaloExchange waits for messages in transit
 }
 
 int Variable::ncomp() const {
@@ -38,10 +38,16 @@ std::string Variable::unit() const {
 }
 
 Field Variable::eval() const {
+  halo_.finish();
   return field_->eval();
 }
 
 const Field& Variable::field() const {
+  halo_.finish();
+  return *field_;
+}
+
+const Field& Variable::fieldOwnedRows() const {
   return *field_;
 }
 
@@ -51,14 +57,16 @@ void Variable::set(const Field& src) const {
         "Can not set the variable because the given field variable is defined "
         "on another system.");
   }
+  halo_.finish();
   *field_ = src;
-  exchangeHalo(*field_);
+  halo_.start(*field_);
 }
 
 void Variable::set(real value) const {
   if (ncomp() != 1)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 1");
+  halo_.finish();
   field_->setUniformComponent(0, value);
 }
 
@@ -66,6 +74,7 @@ void Variable::set(real3 value) const {
   if (ncomp() != 3)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 3");
+  halo_.finish();
   field_->setUniformComponent(0, value.x);
   field_->setUniformComponent(1, value.y);
   field_->setUniformComponent(2, value.z);
@@ -75,6 +84,7 @@ void Variable::setInRegion(const unsigned int region_idx, real value) const {
   if (ncomp() != 1)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 1");
+  halo_.finish();
   field_->setUniformComponentInRegion(region_idx, 0, value);
 }
 
@@ -82,6 +92,7 @@ void Variable::setInRegion(const unsigned int region_idx, real3 value) const {
   if (ncomp() != 3)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 3");
+  halo_.finish();
   field_->setUniformValueInRegion(region_idx, value);
 }
 

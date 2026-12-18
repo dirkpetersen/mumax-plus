@@ -66,6 +66,10 @@ For multi-GPU runs with MPI, use the ``mpi`` environment, which adds Open MPI
    pixi run -e mpi build
    pixi run -e mpi mpirun -n 2 python examples/distributed_spinwaves.py
 
+V100 and older GPUs are not supported by CUDA 13: use the environments
+``cuda12`` and ``mpi-cuda12`` in place of the default and ``mpi``, for example
+``pixi run -e mpi-cuda12 build``.
+
 Run your own scripts with ``pixi run python myscript.py``, or open a shell in
 the environment with ``pixi shell``. Keep your scripts in a folder of their
 own, for example ``mumax-plus/work/``: in the top folder of the clone,

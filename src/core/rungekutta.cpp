@@ -86,7 +86,9 @@ void RungeKuttaStepper::step() {
 RungeKuttaStepper::RungeKuttaStageExecutor::RungeKuttaStageExecutor(
     DynamicEquation eq,
     const RungeKuttaStepper& stepper)
-    : x0(eq.x->eval()),
+    // halo rows not needed: x0 only goes back into x through Variable::set,
+    // which exchanges them again; so no wait here (the demag can overlap it)
+    : x0(eq.x->fieldOwnedRows()),
       butcher(stepper.butcher_),
       stepper(stepper),
       x(*eq.x),

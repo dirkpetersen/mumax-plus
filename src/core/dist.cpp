@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "cudaerror.hpp"
+#include "cudastream.hpp"
+#include "pinnedallocator.hpp"
 #include "field.hpp"
 #include "gpubuffer.hpp"
 #include "gpumemorypool.hpp"
@@ -98,6 +100,14 @@ real distSum(real value) {
   return value;
 }
 void exchangeHalo(const Field&) {}
+struct HaloExchange::Impl {};
+HaloExchange::HaloExchange() = default;
+HaloExchange::~HaloExchange() = default;
+void HaloExchange::start(const Field&) {}
+void HaloExchange::finish() {}
+bool HaloExchange::active() const {
+  return false;
+}
 void gatherRows(const void* local,
                 void* global,
                 size_t elemSize,
@@ -234,56 +244,136 @@ real distSum(real value) {
   return static_cast<real>(result);
 }
 
-void exchangeHalo(const Field& f) {
+struct HaloExchange::Impl {
+  const Field* f = nullptr;  // the field in transit, nullptr if none
+  int3 n{0, 0, 0};
+  int lo = 0, owned = 0, up = MPI_PROC_NULL, down = MPI_PROC_NULL;
+  size_t block = 0;  // HALO rows of all z layers of one component
+  bool aware = false;
+  // [send up, send down, receive from down, receive from up], each block * ncomp
+  PinnedVector<real> host;  // page-locked: faster copies
+  GpuBuffer<real> gpu;
+  real* buf[4] = {nullptr, nullptr, nullptr, nullptr};
+  bool unpacking = false;  // copies out of the receive buffers can be running
+  MPI_Request req[4] = {MPI_REQUEST_NULL, MPI_REQUEST_NULL, MPI_REQUEST_NULL,
+                        MPI_REQUEST_NULL};
+
+  real* rows(int c, int y) const {
+    return f->device_ptr(c) + static_cast<size_t>(y) * n.x;
+  }
+  // copy HALO rows of every component between the field and a buffer
+  void copy(int y, real* b, bool toBuffer) const {
+    size_t width = sizeof(real) * n.x * HALO, pitch = sizeof(real) * n.x * n.y;
+    auto kind = aware ? cudaMemcpyDeviceToDevice
+                      : (toBuffer ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice);
+    for (int c = 0; c < f->ncomp(); c++) {
+      real* r = rows(c, y);
+      real* bc = b + c * block;
+      if (toBuffer) {  // braces: checkCudaError is a block, so "if ...; else" fails
+        checkCudaError(cudaMemcpy2DAsync(bc, width, r, pitch, width, n.z, kind,
+                                         getCudaStream()));
+      } else {
+        checkCudaError(cudaMemcpy2DAsync(r, pitch, bc, width, width, n.z, kind,
+                                         getCudaStream()));
+      }
+    }
+  }
+};
+
+HaloExchange::HaloExchange() : impl_(std::make_unique<Impl>()) {}
+
+HaloExchange::~HaloExchange() {
+  // no checks: this can run at exit, after MPI or CUDA are shut down
+  if (impl_->f) {
+    int finalized;
+    MPI_Finalized(&finalized);
+    if (!finalized)
+      MPI_Waitall(4, impl_->req, MPI_STATUSES_IGNORE);
+  }
+  if (impl_->unpacking)  // the buffers are freed next
+    cudaStreamSynchronize(getCudaStream());
+}
+
+bool HaloExchange::active() const {
+  return impl_->f != nullptr;
+}
+
+void HaloExchange::start(const Field& f) {
+  finish();
   const System& s = *f.system();
   if (!s.isSplit())
     return;
-  int3 n = f.grid().size();  // local grid, halo rows included
-  int lo = s.haloLo(), hi = s.haloHi(), owned = n.y - lo - hi;
+  Impl& d = *impl_;
+  DistTimer timer(distTimers().halo);
+  d.f = &f;  // for copy(); back to nullptr if a step below throws
+  struct Reset {
+    const Field*& f;
+    bool posted = false;
+    ~Reset() {
+      if (!posted)
+        f = nullptr;
+    }
+  } reset{d.f};
+  d.n = f.grid().size();  // local grid, halo rows included
+  d.lo = s.haloLo();
+  int hi = s.haloHi();
+  d.owned = d.n.y - d.lo - hi;
   int P = distSize(), r = distRank();
   // the neighbour sends nothing (MPI_PROC_NULL) at an open edge
-  int up = hi > 0 ? (r + 1) % P : MPI_PROC_NULL;
-  int down = lo > 0 ? (r - 1 + P) % P : MPI_PROC_NULL;
-  size_t width = sizeof(real) * n.x * HALO, pitch = sizeof(real) * n.x * n.y;
-  size_t size = static_cast<size_t>(n.x) * HALO * n.z;
-  int count = static_cast<int>(size);
-  DistTimer timer(distTimers().halo);
+  d.up = hi > 0 ? (r + 1) % P : MPI_PROC_NULL;
+  d.down = d.lo > 0 ? (r - 1 + P) % P : MPI_PROC_NULL;
+  d.block = static_cast<size_t>(d.n.x) * HALO * d.n.z;
+  size_t size = d.block * f.ncomp();
   // CUDA-aware MPI sends the rows from GPU buffers, else they go through the host
-  bool aware = distCudaAware();
-  std::vector<real> hostSend, hostRecv;
-  GpuBuffer<real> gpuSend, gpuRecv;
-  if (aware) {
-    gpuSend.allocate(size);
-    gpuRecv.allocate(size);
-  } else {
-    hostSend.resize(size);
-    hostRecv.resize(size);
+  d.aware = distCudaAware();
+  if (d.aware) {
+    if (d.gpu.size() < 4 * size)
+      d.gpu.allocate(4 * size);
+  } else if (d.host.size() < 4 * size) {
+    d.host.resize(4 * size);
   }
-  real* sendBuf = aware ? gpuSend.get() : hostSend.data();
-  real* recvBuf = aware ? gpuRecv.get() : hostRecv.data();
-  auto toBuf = aware ? cudaMemcpyDeviceToDevice : cudaMemcpyDeviceToHost;
-  auto fromBuf = aware ? cudaMemcpyDeviceToDevice : cudaMemcpyHostToDevice;
-  // send HALO rows from `from` to rank `dest`, receive rows from rank `src` into `to`
-  auto sendrecv = [&](const real* from, int dest, int tag, int src, real* to) {
-    if (dest != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(sendBuf, width, from, pitch, width, n.z, toBuf));
-    // a device to device copy does not wait: MPI must see the packed rows, and
-    // the last copy out of recvBuf must be done
-    if (aware)
-      checkCudaError(cudaDeviceSynchronize());
-    check(MPI_Sendrecv(sendBuf, count, MPI_REAL_T, dest, tag, recvBuf, count,
-                       MPI_REAL_T, src, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE));
-    if (src != MPI_PROC_NULL)
-      checkCudaError(cudaMemcpy2D(to, pitch, recvBuf, width, width, n.z, fromBuf));
-  };
-  auto rows = [&](real* base, int y) { return base + static_cast<size_t>(y) * n.x; };
-  for (int c = 0; c < f.ncomp(); c++) {
-    real* d = f.device_ptr(c);
-    // top owned rows go up, into the low halo of the next rank
-    sendrecv(rows(d, lo + owned - HALO), up, 0, down, rows(d, 0));
-    // bottom owned rows go down, into the high halo of the previous rank
-    sendrecv(rows(d, lo), down, 1, up, rows(d, lo + owned));
-  }
+  real* b = d.aware ? d.gpu.get() : d.host.data();
+  for (int k = 0; k < 4; k++)
+    d.buf[k] = b + k * size;
+  // top owned rows go up, into the low halo of the next rank;
+  // bottom owned rows go down, into the high halo of the previous rank
+  if (d.up != MPI_PROC_NULL)
+    d.copy(d.lo + d.owned - HALO, d.buf[0], true);
+  if (d.down != MPI_PROC_NULL)
+    d.copy(d.lo, d.buf[1], true);
+  // MPI must see the packed rows, and the unpack of the last exchange must be done
+  checkCudaError(cudaStreamSynchronize(getCudaStream()));
+  d.unpacking = false;
+  int count = static_cast<int>(size);
+  check(MPI_Irecv(d.buf[2], count, MPI_REAL_T, d.down, 0, MPI_COMM_WORLD, &d.req[0]));
+  check(MPI_Irecv(d.buf[3], count, MPI_REAL_T, d.up, 1, MPI_COMM_WORLD, &d.req[1]));
+  check(MPI_Isend(d.buf[0], count, MPI_REAL_T, d.up, 0, MPI_COMM_WORLD, &d.req[2]));
+  check(MPI_Isend(d.buf[1], count, MPI_REAL_T, d.down, 1, MPI_COMM_WORLD, &d.req[3]));
+  reset.posted = true;
+}
+
+void HaloExchange::finish() {
+  Impl& d = *impl_;
+  if (!d.f)
+    return;
+  DistTimer timer(distTimers().halo);
+  check(MPI_Waitall(4, d.req, MPI_STATUSES_IGNORE));
+  // On the stream: later kernels see the halo rows. The next start() and the
+  // destructor wait for these copies before the buffers are used again or freed.
+  if (d.down != MPI_PROC_NULL)
+    d.copy(0, d.buf[2], false);
+  if (d.up != MPI_PROC_NULL)
+    d.copy(d.lo + d.owned, d.buf[3], false);
+  d.unpacking = true;
+  d.f = nullptr;
+}
+
+void exchangeHalo(const Field& f) {
+  if (!f.system()->isSplit())
+    return;
+  static HaloExchange h;  // keeps its page-locked buffers: they are slow to allocate
+  h.start(f);
+  h.finish();
 }
 
 void gatherRows(const void* local,

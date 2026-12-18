@@ -1,0 +1,5 @@
+.pixi
+build
+docs/_build
+.git
+**/__pycache__

@@ -431,7 +431,18 @@ place of this fork. For the original mumax⁺, see its
 </pre></div>
 </div>
 <p>It runs in some seconds and prints an average magnetization of about
-<code class="docutils literal notranslate"><span class="pre">[-0.98,</span> <span class="pre">0.13,</span> <span class="pre">0.04]</span></code>. The <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples">examples</a> folder
+<code class="docutils literal notranslate"><span class="pre">[-0.98,</span> <span class="pre">0.13,</span> <span class="pre">0.04]</span></code>.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This runs on <strong>one GPU</strong>. mumax⁺ does not spread a run over more GPUs by
+itself. For more GPUs, build mumax⁺ with MPI (<code class="docutils literal notranslate"><span class="pre">pixi</span> <span class="pre">run</span> <span class="pre">-e</span> <span class="pre">mpi</span> <span class="pre">build</span></code>, see
+<a class="reference internal" href="install.html"><span class="doc">Installation</span></a>; the pip wheels have no MPI), make the world with
+<code class="docutils literal notranslate"><span class="pre">World(...,</span> <span class="pre">distributed=True)</span></code>, and start one process per GPU, for example
+<code class="docutils literal notranslate"><span class="pre">mpirun</span> <span class="pre">-n</span> <span class="pre">2</span> <span class="pre">python</span> <span class="pre">sp4.py</span></code>. The grid is then split along y over the
+processes. A problem as small as this one does not run faster on more GPUs:
+see <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>.</p>
+</div>
+<p>The <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples">examples</a> folder
 and the <a class="reference internal" href="tutorial.html"><span class="doc">tutorials</span></a> show more.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>

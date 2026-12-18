@@ -52,7 +52,7 @@ def run_split(case, nproc, tmp_path, extra_env={}):
 # values that must be bitwise equal; the rest are sums in a different order
 EXACT = {"m", "grid", "h", "geometry", "regions", "time", "timestep"}
 EXACT |= {"msat", "dmi", "exchange", "ovf_m", "ovf_msat", "h_mel", "u", "v"}
-EXACT |= {"force0", "stress0", "poynting0"}
+EXACT |= {"force0", "stress0", "poynting0", "h_anis", "stt", "torque"}
 
 
 @needs_mpirun
@@ -69,6 +69,7 @@ EXACT |= {"force0", "stress0", "poynting0"}
         "elastic_evolve",
         "elastic_evolve_pbc",
         "ovf",
+        "more_terms",
     ],
 )
 def test_split_equals_single(case, nproc, tmp_path, monkeypatch):
@@ -104,6 +105,32 @@ def test_demag_split_equals_single(case, nproc, tmp_path):
     for key, wanted in single.items():
         error = np.max(np.abs(split[key] - wanted)) / np.max(np.abs(wanted))
         assert error < 2e-6, (key, error)
+
+
+@needs_mpirun
+@pytest.mark.parametrize("case", ["more_terms", "demag_thin", "elastic_evolve"])
+def test_eight_ranks(case, tmp_path):
+    # 8 processes, as on one node with 8 GPUs; the processes share the GPU here
+    split = run_split(case, 8, tmp_path)
+    single = dist_case.run(case, False)
+    for key, wanted in single.items():
+        if case.startswith("demag"):  # another FFT: equal up to rounding
+            error = np.max(np.abs(split[key] - wanted)) / np.max(np.abs(wanted))
+            assert error < 2e-6, (key, error)
+        elif key in EXACT:
+            assert np.array_equal(split[key], wanted), key
+        else:
+            assert np.allclose(split[key], wanted, rtol=1e-5, atol=0), key
+
+
+@needs_mpirun
+@pytest.mark.parametrize("nproc", [2, 4])
+def test_thermal_noise_statistics(nproc, tmp_path):
+    # 3 x 6144 values per component: the standard deviation is known to about 1 %
+    split = run_split("thermal", nproc, tmp_path)
+    single = dist_case.run("thermal", False)
+    assert np.allclose(split["std"], single["std"], rtol=0.05, atol=0)
+    assert np.all(np.abs(split["mean"]) < 0.05 * single["std"])
 
 
 @needs_mpirun

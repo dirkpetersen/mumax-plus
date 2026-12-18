@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include "dist.hpp"
 #include "fieldquantity.hpp"
 #include "grid.hpp"
 
@@ -24,7 +25,11 @@ class Variable : public FieldQuantity {
 
   Field eval() const;
 
+  /** The field, with its halo rows (if split) up to date. */
   const Field& field() const;
+  /** The field without a wait for a halo exchange in transit: only the owned
+   *  rows are valid. For work that runs while the halo rows are sent. */
+  const Field& fieldOwnedRows() const;
 
   virtual void set(const Field&) const;
   virtual void set(real) const;
@@ -39,6 +44,8 @@ class Variable : public FieldQuantity {
 
  protected:
   Field* field_;
+  // set() starts the halo exchange; field(), eval() and the setters finish it
+  mutable HaloExchange halo_;
 
  private:
   std::string name_;
