@@ -19,7 +19,11 @@ compiler wrapper, then build mumax⁺ with MPI on:
 
 .. code-block:: bash
 
-   MUMAXPLUS_MPI=1 pip install -v .
+   MUMAXPLUS_MPI=1 pip install -v --no-deps .
+
+``--no-deps`` keeps pip from installing the ``openmpi`` package of the wheels,
+which would be loaded in place of your own MPI. Install the other dependencies
+of ``pyproject.toml`` first.
 
 The easiest way is the ``mpi`` environment of pixi (see :doc:`install`), which
 gives CUDA 13, Open MPI and the compilers:

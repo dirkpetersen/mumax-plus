@@ -2,6 +2,7 @@
 
 import argparse as _argparse
 import os as _os
+import sys as _sys
 import warnings as _warnings
 
 ## Determine and use the desired floating point precision
@@ -68,25 +69,36 @@ except (ImportError, OSError):
 # in <prefix>/lib (the venv, or ~/.local with --user). Skip this if an MPI
 # library is loaded already (LD_PRELOAD), so that the MPI of a cluster can be
 # used instead. MPI starts only with World(distributed=True).
-try:
-    import ctypes as _ctypes
-    from importlib.metadata import files as _files
+# Local scope (not RTLD_GLOBAL): the extension finds it by its soname, and the
+# symbols cannot mix with an MPI that another module loaded.
+if _sys.platform == "linux":
+    try:
+        import ctypes as _ctypes
+        from importlib.metadata import files as _files
 
-    if not hasattr(_ctypes.CDLL(None), "MPI_Init"):
-        for _file in _files("openmpi") or []:
-            if _file.name == "libmpi.so.40":
-                _ctypes.CDLL(str(_file.locate()), mode=_ctypes.RTLD_GLOBAL)
-except (ImportError, OSError):  # PackageNotFoundError is an ImportError
-    pass
+        if not hasattr(_ctypes.CDLL(None), "MPI_Init"):
+            for _file in _files("openmpi") or []:
+                if _file.name == "libmpi.so.40":
+                    _ctypes.CDLL(str(_file.locate()))
+    except (ImportError, OSError):  # PackageNotFoundError is an ImportError
+        pass
 
 # Load the appropriate C++ binary
 match _FP_allowed_vals.get(FP_PRECISION.upper()):
     case "SINGLE":
-        import _mumaxpluscpp_single as _cpp
+        _cppname = "_mumaxpluscpp_single"
     case "DOUBLE":
-        import _mumaxpluscpp_double as _cpp
+        _cppname = "_mumaxpluscpp_double"
     case _:
         raise RuntimeError(f"Unknown MUMAXPLUS_FP_PRECISION='{FP_PRECISION}'")
+try:
+    _cpp = __import__(_cppname)
+except ImportError as _e:
+    if "libmpi" in str(_e):
+        raise ImportError(
+            f"{_e}. The release wheels need the openmpi package: pip install openmpi"
+        ) from _e
+    raise
 
 ## Populate the "mumaxplus." namespace
 from .altermagnet import Altermagnet
@@ -143,4 +155,4 @@ __all__ = [
     "mpi_rank",
     "mpi_size",
 ]
-__version__ = "1.2.2+dp1"
+__version__ = "1.2.2+dp2"

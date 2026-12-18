@@ -37,7 +37,7 @@ See [INSTALL.md](INSTALL.md) or the [mumax⁺ website](https://mumax.github.io/p
 
 - online through [Google Colab](https://colab.research.google.com/github/mumax/plus/blob/master/examples/colab.ipynb),
 - installing pre-built wheels from the [GitHub releases](https://github.com/mumax/plus/releases/latest),
-  or, for this fork on Linux x86_64, `pip install mumaxplus==1.2.2+dp1 --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/` (see [INSTALL.md](INSTALL.md) for the requirements),
+  or, for this fork on Linux x86_64, `pip install mumaxplus==1.2.2+dp2 --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/` (see [INSTALL.md](INSTALL.md) for the requirements),
 - building from source.
 
 ## Documentation
