@@ -18,7 +18,25 @@ For all runs:
 The best layout is one pod with all 8 GPUs of a node: the GPUs exchange data
 over NVLink. Use more nodes only for a grid that does not fit on 8 GPUs.
 
-## 1. No custom image: pixi on a shared volume
+## 1. Quickest: the pip wheel
+
+The release wheels include Open MPI and `mpirun`, so any CUDA image with Python
+works and nothing is compiled. This Open MPI is not CUDA-aware: the data
+between the GPUs goes through host memory. For GPU-to-GPU transfers, use
+method 2 or 3.
+
+```bash
+runai training standard submit mumaxplus-run -p PROJECT -g 8 --large-shm \
+  -i nvidia/cuda:12.9.1-runtime-ubuntu24.04 \
+  --existing-pvc claimname=CLAIM,path=/work --working-dir /work \
+  -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+  --command -- bash -c 'apt-get update && apt-get install -y python3-venv &&
+    python3 -m venv /tmp/v && /tmp/v/bin/pip install "mumaxplus==1.2.2+dp3" \
+      --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/ &&
+    /tmp/v/bin/mpirun -n 8 /tmp/v/bin/python myscript.py'
+```
+
+## 2. No custom image: pixi on a shared volume
 
 Any image with `curl` and `git` works, for example `buildpack-deps:noble-scm`.
 The GPU driver comes from the node. pixi installs CUDA, the compiler and MPI.
@@ -46,7 +64,7 @@ runai training standard submit mumaxplus-scaling -p PROJECT -g 8 --large-shm \
   --command -- /work/pixi/bin/pixi run -e mpi python examples/distributed_scaling.py --np 1,2,4,8
 ```
 
-## 2. Prebuilt image
+## 3. Prebuilt image
 
 The `Dockerfile` at the top of the repository gives an image with the MPI
 build in `/opt/mumaxplus`. Use it for a fast start with the same software in
