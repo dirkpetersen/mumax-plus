@@ -4,9 +4,11 @@ from mumaxplus import Altermagnet, Antiferromagnet, Grid, NcAfm, World
 
 
 def max_relative_error(result, wanted):
+    """Divides by the largest value of wanted, not by the value in each cell:
+    the random sublattice magnetizations can almost cancel in a cell.
+    """
     err = np.linalg.norm(result - wanted, axis=0)
-    relerr = err / np.linalg.norm(wanted, axis=0)
-    return np.max(relerr)
+    return np.max(err) / np.max(np.linalg.norm(wanted, axis=0))
 
 
 def test_full_magnetization_afm():

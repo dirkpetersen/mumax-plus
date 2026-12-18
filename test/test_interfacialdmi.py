@@ -50,7 +50,7 @@ class TestInterfacialDmi:
         result = magnet.dmi_field.eval()
         wanted = compute_interfacialdmi_numpy(magnet)
 
-        relative_error = np.abs(result - wanted) / np.abs(wanted)
-        max_relative_error = np.max(relative_error)
+        # Divide by the largest value: a component can be almost 0 in some cells.
+        max_relative_error = np.max(np.abs(result - wanted)) / np.max(np.abs(wanted))
 
-        assert max_relative_error < 1e-4
+        assert max_relative_error < 1e-5

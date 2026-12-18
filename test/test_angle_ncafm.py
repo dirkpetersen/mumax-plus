@@ -99,4 +99,6 @@ class TestMaxAngleNcAfm:
 
         wanted = np.stack([n12, n13, n23], axis=0)
         result = magnet.angle_field()
-        assert max_semirelative_error(result, wanted) < 1e-5
+        # arccos(x) near x = +-1 turns a rounding error eps of x into sqrt(2 eps).
+        tol = max(1e-5, 2 * np.sqrt(np.finfo(result.dtype).eps))
+        assert max_semirelative_error(result, wanted) < tol

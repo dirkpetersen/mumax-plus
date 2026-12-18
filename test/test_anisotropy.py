@@ -3,12 +3,15 @@ import numpy as np
 from mumaxplus import Ferromagnet, Grid, World
 
 RTOL = 2e-3  # fairly large, because energies can approach 0 -> divide by 0
+SRTOL = 1e-5  # for max_semirelative_error, about 30x the worst single precision error
 
 
-def max_relative_error(result, wanted):
+def max_semirelative_error(result, wanted):
+    """Divides by the largest value of wanted, not by the value in each cell:
+    with a random magnetization, wanted can be almost 0 in some cells.
+    """
     err = np.linalg.norm(result - wanted, axis=0)
-    relerr = err / np.linalg.norm(wanted, axis=0)
-    return np.max(relerr)
+    return np.max(err) / np.max(np.linalg.norm(wanted, axis=0))
 
 
 # --- Uniaxial Anisotropy ---
@@ -57,12 +60,12 @@ class TestUniaxialAnisotropy:
     def test_anisotropy_field(self):
         result = (self.magnet.anisotropy_field(),)
         wanted = compute_uniaxial_anisotropy_field(self.magnet)
-        assert max_relative_error(result, wanted) < RTOL
+        assert max_semirelative_error(result, wanted) < SRTOL
 
     def test_anisotropy_energy_density(self):
         result = (self.magnet.anisotropy_energy_density(),)
         wanted = compute_uniaxial_anisotropy_energy_density(self.magnet)
-        assert max_relative_error(result, wanted) < RTOL
+        assert max_semirelative_error(result, wanted) < SRTOL
 
     def test_anisotropy_energy(self):
         result = self.magnet.anisotropy_energy()
@@ -150,12 +153,12 @@ class TestCubicAnisotropy:
     def test_anisotropy_field(self):
         result = (self.magnet.anisotropy_field(),)
         wanted = compute_cubic_anisotropy_field(self.magnet)
-        assert max_relative_error(result, wanted) < RTOL
+        assert max_semirelative_error(result, wanted) < SRTOL
 
     def test_anisotropy_energy_density(self):
         result = (self.magnet.anisotropy_energy_density(),)
         wanted = compute_cubic_anisotropy_energy_density(self.magnet)
-        assert max_relative_error(result, wanted) < RTOL
+        assert max_semirelative_error(result, wanted) < SRTOL
 
     def test_anisotropy_energy(self):
         result = self.magnet.anisotropy_energy()

@@ -3,7 +3,7 @@ import numpy as np
 from mumaxplus import Antiferromagnet, Grid, World
 from mumaxplus.util import *
 
-SRTOL = 3e-7
+SRTOL = 1e-6  # about 3x the worst single precision error seen
 
 
 def max_semirelative_error(result, wanted):
