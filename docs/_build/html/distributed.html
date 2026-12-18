@@ -376,6 +376,7 @@
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#supported-and-refused">Supported and refused</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#example">Example</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#parameter-sweeps">Parameter sweeps</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#speed-up-and-clusters">Speed-up and clusters</a></li>
 </ul>
             </nav>
@@ -528,6 +529,44 @@ not refused, but are not tested that way yet.</p></li>
 exchange, demag and anisotropy, a pulse in a strip and absorbing edges. It runs
 on one process or on N, and writes OVF snapshots with <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code>.</p>
 </section>
+<section id="parameter-sweeps">
+<h2>Parameter sweeps<a class="headerlink" href="#parameter-sweeps" title="Link to this heading">#</a></h2>
+<p>One <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> can run several simulations at the same time, for example the
+same magnet with different parameters. <code class="docutils literal notranslate"><span class="pre">mpi_split(n)</span></code> divides the processes
+into <code class="docutils literal notranslate"><span class="pre">n</span></code> groups of equal size, and returns the group of this process (0 to
+<code class="docutils literal notranslate"><span class="pre">n</span> <span class="pre">-</span> <span class="pre">1</span></code>). Each group is one simulation. All processes must call it once, with
+the same <code class="docutils literal notranslate"><span class="pre">n</span></code>, before they make any world:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mumaxplus</span><span class="w"> </span><span class="kn">import</span> <span class="n">World</span><span class="p">,</span> <span class="n">mpi_split</span>
+
+<span class="n">group</span> <span class="o">=</span> <span class="n">mpi_split</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="n">ku1</span> <span class="o">=</span> <span class="p">[</span><span class="mf">1e5</span><span class="p">,</span> <span class="mf">2e5</span><span class="p">,</span> <span class="mf">4e5</span><span class="p">,</span> <span class="mf">8e5</span><span class="p">][</span><span class="n">group</span><span class="p">]</span>
+<span class="n">world</span> <span class="o">=</span> <span class="n">World</span><span class="p">(</span><span class="n">cellsize</span><span class="p">,</span> <span class="n">distributed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>mpirun<span class="w"> </span>-np<span class="w"> </span><span class="m">8</span><span class="w"> </span>python<span class="w"> </span>sweep.py<span class="w">   </span><span class="c1"># 4 simulations on 2 processes each</span>
+</pre></div>
+</div>
+<p>Rules:</p>
+<ul class="simple">
+<li><p>The number of processes must be a multiple of <code class="docutils literal notranslate"><span class="pre">n</span></code>. Consecutive ranks form a
+group: ranks 0 and 1 are group 0, ranks 2 and 3 are group 1, and so on.</p></li>
+<li><p>After the split, <code class="docutils literal notranslate"><span class="pre">mpi_rank()</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi_size()</span></code> give the rank and the size
+in the group. The collective calls are collective in the group only. Before
+the split, <code class="docutils literal notranslate"><span class="pre">mpi_size()</span></code> is 1, because MPI is not started yet: take the
+number of processes from the launcher (for example <code class="docutils literal notranslate"><span class="pre">OMPI_COMM_WORLD_SIZE</span></code>)
+if the script needs it to choose <code class="docutils literal notranslate"><span class="pre">n</span></code>.</p></li>
+<li><p>Each process keeps the GPU of its rank on the node, as without groups. Start
+one process per GPU.</p></li>
+<li><p>Each group writes its own files: put the group in the file names, for example
+<code class="docutils literal notranslate"><span class="pre">save_ovf(f&quot;m_group{group}.ovf&quot;)</span></code>. If two groups use the same name, they
+write the same file.</p></li>
+<li><p>A group of one process gives a normal world on one GPU.</p></li>
+<li><p>An error that a script does not catch stops all groups.</p></li>
+<li><p>The thermal noise depends on the rank in the group. Groups that set the same
+<code class="docutils literal notranslate"><span class="pre">thermal_seed</span></code> get the same noise. Give each group its own seed if needed.</p></li>
+</ul>
+<p><code class="file docutils literal notranslate"><span class="pre">examples/distributed_sweep.py</span></code> is a short example.</p>
+</section>
 <section id="speed-up-and-clusters">
 <h2>Speed-up and clusters<a class="headerlink" href="#speed-up-and-clusters" title="Link to this heading">#</a></h2>
 <p><code class="file docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code> runs the same grid on 1, 2, 4 and 8
@@ -538,6 +577,14 @@ GPUs and prints the time per step, the speed-up and the efficiency:</p>
 <p>The grid must be large (the default is 4096 x 4096 x 16): a small grid does
 not speed up, because the data exchange then costs more than the computation.
 The best layout is one node with all its GPUs, connected by NVLink.</p>
+<p>GPU memory: a magnet with exchange, demag, anisotropy, magnetoelastic coupling
+with elastodynamics, a geometry, regions and the RK45 solver needs about 750
+bytes per cell in single precision and 1500 bytes in double precision, divided
+over the processes, plus about 0.4 GB per process. A grid of 4096 x 4096 x 16
+cells (268 million) then needs about 190 GB in single and 400 GB in double
+precision: for example 3 GPUs with 80 GB in single, or 6 in double. With fewer
+terms (only exchange and demag) it is about 540 bytes per cell in single
+precision. These values are measured on smaller grids and scaled up.</p>
 <ul class="simple">
 <li><p>Slurm: <code class="file docutils literal notranslate"><span class="pre">examples/distributed_scaling.slurm</span></code> (one node, 8 GPUs).</p></li>
 <li><p>Run:ai and other Kubernetes clusters: <code class="file docutils literal notranslate"><span class="pre">examples/runai.md</span></code>, with a
@@ -604,6 +651,7 @@ build on a shared volume or the container image of the <code class="file docutil
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#supported-and-refused">Supported and refused</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#example">Example</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#parameter-sweeps">Parameter sweeps</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#speed-up-and-clusters">Speed-up and clusters</a></li>
 </ul>
   </nav></div>
