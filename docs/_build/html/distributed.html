@@ -61,7 +61,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="" />
-    <meta name="docbuild:last-update" content="2026-12-18, v1.2.2"/>
+    <meta name="docbuild:last-update" content="2026-12-19, v1.2.2"/>
   </head>
   
   
@@ -367,6 +367,8 @@
                 <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#options-for-more-speed">Options for more speed</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
@@ -429,6 +431,76 @@ pip package first in <code class="docutils literal notranslate"><span class="pre
 <p>mumax⁺ then uses that library, and finds at run time if it is CUDA-aware.
 Other MPI libraries (MPICH, Intel MPI, Cray MPICH, MVAPICH) cannot work with
 the wheels: build mumax⁺ from source with them.</p>
+</section>
+<section id="gpu-to-gpu-with-nccl-nvlink-nvswitch">
+<h3>GPU to GPU with NCCL (NVLink, NVSwitch)<a class="headerlink" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch" title="Link to this heading">#</a></h3>
+<p>With NCCL, the GPU data of a distributed run (the halo rows and the demag
+all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
+and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
+also the Open MPI of the wheels, which then only starts the processes.
+Install NCCL in the same environment:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus[nccl]&quot;</span><span class="w">   </span><span class="c1"># or: pip install nvidia-nccl-cu12</span>
+</pre></div>
+</div>
+<p>The pixi environments <code class="docutils literal notranslate"><span class="pre">mpi</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi-cuda12</span></code> include NCCL.</p>
+<p>mumax⁺ uses NCCL when it finds <code class="docutils literal notranslate"><span class="pre">libnccl.so.2</span></code> and every process has its own
+GPU. NCCL runs on its own CUDA stream, so the transfers overlap the FFTs of
+the demag. <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_COMM=mpi</span></code> turns NCCL off, and <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_COMM=nccl</span></code>
+stops the run with an error if NCCL cannot be used. <code class="docutils literal notranslate"><span class="pre">_cpp.mpi_nccl()</span></code> tells
+if a run uses it. <code class="docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code> shows the method in its
+last column.</p>
+<p>Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Grid</p></th>
+<th class="head"><p>GPUs</p></th>
+<th class="head"><p>NCCL</p></th>
+<th class="head"><p>MPI through the host</p></th>
+<th class="head"><p>NCCL and <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
+<td><p>1</p></td>
+<td><p>158.5 ms</p></td>
+<td><p>158.5 ms</p></td>
+<td><p>80.6 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>2048 × 2048 × 8</p></td>
+<td><p>2</p></td>
+<td><p>91.8 ms</p></td>
+<td><p>1092 ms</p></td>
+<td><p>44.1 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>4096 × 4096 × 16</p></td>
+<td><p>2</p></td>
+<td><p>772 ms</p></td>
+<td><p>8930 ms</p></td>
+<td><p>353 ms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The 4096 × 4096 × 16 grid (268 million cells) does not fit on one H200.</p>
+</section>
+<section id="options-for-more-speed">
+<h3>Options for more speed<a class="headerlink" href="#options-for-more-speed" title="Link to this heading">#</a></h3>
+<p>Two settings make a run faster for a small error. Both are off by default.
+Compare a short run with and without them before you use them for results.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_HALF_TRANSFER=1</span></code> sends the demag all-to-all in half the bytes:
+bfloat16 in a single precision build (a relative error of about 2⁻⁹ in each
+transferred value), float32 in a double precision build. It helps only when
+the GPUs are connected by PCIe or a network. With NVSwitch it gave no gain.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code> computes the demag only at the first
+stage of each Runge-Kutta step. The later stages use a polynomial of this
+degree (1 to 6) through the values of the last steps. This removes most of
+the demag work, on one GPU too. A change of a variable or a parameter
+between steps (by the script, <code class="docutils literal notranslate"><span class="pre">relax</span></code> or <code class="docutils literal notranslate"><span class="pre">minimize</span></code>) starts the history
+again. Steps with a temperature always use the exact demag, because the
+thermal field is random. Each value in the history is a copy of the demag
+field (12 bytes a cell in single precision).</p></li>
+</ul>
 </section>
 </section>
 <section id="launch">
@@ -509,10 +581,11 @@ periodic boundaries when you make the world.</p>
 <h2>Limits<a class="headerlink" href="#limits" title="Link to this heading">#</a></h2>
 <ul class="simple">
 <li><p>Each process must own 2 rows (y) of the magnet or more.</p></li>
-<li><p>Without CUDA-aware MPI, the halo rows and the demag data go through host
-memory. This is the case with the Open MPI of the pip wheels. With a
-CUDA-aware Open MPI and UCX, set <code class="docutils literal notranslate"><span class="pre">OMPI_MCA_pml=ucx</span></code> so that they go from
-GPU to GPU.</p></li>
+<li><p>Without NCCL or CUDA-aware MPI, the halo rows and the demag data go through
+host memory. This is the case with the Open MPI of the pip wheels, unless
+NCCL is installed. With a CUDA-aware Open MPI and UCX, set
+<code class="docutils literal notranslate"><span class="pre">OMPI_MCA_pml=ucx</span></code> so that they go from GPU to GPU.</p></li>
+<li><p>NCCL needs one GPU per process.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> needs a file system that all processes share, and the
 directory of the file must exist.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> writes little-endian data; the processes must run on
@@ -642,6 +715,8 @@ build on a shared volume or the container image of the <code class="file docutil
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#options-for-more-speed">Options for more speed</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
@@ -679,7 +754,7 @@ By the DyNaMat group, Ghent University, Belgium. Fork pages by dirkpetersen.
   
   <div class="footer-item">
     <p class="last-updated">
-  Last updated on 2026-12-18, v1.2.2.
+  Last updated on 2026-12-19, v1.2.2.
   <br/>
 </p>
   </div>
