@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -55,10 +56,14 @@ void checkMpi(int code) {
     throw std::runtime_error("MPI error " + std::to_string(code) + " at NCCL start");
 }
 
-// Loads libnccl.so.2 (the mumaxplus package preloads the one of the pip package
-// nvidia-nccl-cu12 if it is installed). Returns false if it is not found.
+// Loads libnccl.so.2: the one of the pip package nvidia-nccl-cu12 (the
+// mumaxplus package preloads it), one in the library path, or the one of the
+// conda or pixi environment. Returns false if it is not found.
 bool load() {
   void* lib = dlopen("libnccl.so.2", RTLD_NOW | RTLD_LOCAL);
+  if (const char* prefix = std::getenv("CONDA_PREFIX"); !lib && prefix)
+    lib = dlopen((std::string(prefix) + "/lib/libnccl.so.2").c_str(),
+                 RTLD_NOW | RTLD_LOCAL);
   if (!lib)
     return false;
   auto sym = [&](auto& fn, const char* name) {
@@ -73,16 +78,36 @@ bool load() {
          sym(nccl.send, "ncclSend") && sym(nccl.recv, "ncclRecv");
 }
 
-// NCCL needs one GPU per rank: two ranks on one GPU make it fail.
+// NCCL needs one GPU per rank: two ranks on one GPU make it fail. Compares
+// the GPUs themselves, so one visible GPU per rank (CUDA_VISIBLE_DEVICES) is
+// fine. Collective over the ranks of distComm() on this node.
 bool ownGpu() {
   MPI_Comm node;
   checkMpi(MPI_Comm_split_type(distComm(), MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL,
                                &node));
   int onNode;
   checkMpi(MPI_Comm_size(node, &onNode));
+  char uuid[16] = {};
+  int device;
+  cudaDeviceProp prop;
+  if (cudaGetDevice(&device) == cudaSuccess &&
+      cudaGetDeviceProperties(&prop, device) == cudaSuccess)
+    std::memcpy(uuid, prop.uuid.bytes, sizeof(uuid));
+  std::vector<char> all(16 * static_cast<size_t>(onNode));
+  checkMpi(MPI_Allgather(uuid, 16, MPI_BYTE, all.data(), 16, MPI_BYTE, node));
   checkMpi(MPI_Comm_free(&node));
-  int count = 0;
-  return cudaGetDeviceCount(&count) == cudaSuccess && onNode <= count;
+  for (int a = 0; a < onNode; a++)
+    for (int b = a + 1; b < onNode; b++)
+      if (std::memcmp(&all[16 * a], &all[16 * b], 16) == 0)
+        return false;
+  return true;
+}
+
+// MIN (or MAX) of a flag over all ranks of distComm()
+int agree(int flag, MPI_Op op) {
+  int result;
+  checkMpi(MPI_Allreduce(&flag, &result, 1, MPI_INT, op, distComm()));
+  return result;
 }
 
 bool start() {
@@ -92,38 +117,57 @@ bool start() {
   if (mode != "auto" && mode != "nccl" && mode != "mpi")
     throw std::runtime_error("MUMAXPLUS_COMM should be auto, nccl or mpi, not '" +
                              mode + "'");
-  if (mode == "mpi")
-    return false;
-  bool loaded = load();
+  // Every rank must take the same path, also if the environment differs
+  // between nodes: all collective calls below run on every rank, and a rank
+  // that asks for MPI makes all use MPI.
+  bool loaded = mode != "mpi" && load();
   bool gpu = ownGpu();
-  // every rank must take the same path
-  int ok = loaded && gpu, all;
-  checkMpi(MPI_Allreduce(&ok, &all, 1, MPI_INT, MPI_MIN, distComm()));
-  if (!all) {
-    if (mode == "nccl")
-      throw std::runtime_error(
-          !loaded ? "MUMAXPLUS_COMM=nccl: libnccl.so.2 not found (pip install "
-                    "nvidia-nccl-cu12)"
-          : !gpu  ? "MUMAXPLUS_COMM=nccl: NCCL needs one GPU per MPI rank"
-                  : "MUMAXPLUS_COMM=nccl: NCCL is not usable on every rank");
-    return false;
+  bool required = agree(mode == "nccl", MPI_MAX);
+  int usable = agree(mode != "mpi" && loaded && gpu, MPI_MIN);
+  std::string why = !loaded ? "libnccl.so.2 not found (pip install nvidia-nccl-cu12)"
+                    : !gpu  ? "NCCL needs one GPU per MPI rank"
+                            : "NCCL cannot be used on every rank";
+  if (usable) {
+    // a failure here falls back to MPI on all ranks (auto mode)
+    std::string error;
+    ncclUniqueId id{};
+    try {
+      if (distRank() == 0)
+        check(nccl.getUniqueId(&id), "ncclGetUniqueId");
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    if (agree(error.empty(), MPI_MIN)) {
+      checkMpi(MPI_Bcast(&id, sizeof(id), MPI_BYTE, 0, distComm()));
+      try {
+        check(nccl.commInitRank(&nccl.comm, distSize(), id, distRank()),
+              "ncclCommInitRank");
+        // shortcut: the communicator is not destroyed, process exit frees it
+        checkCudaError(cudaStreamCreateWithFlags(&nccl.stream, cudaStreamNonBlocking));
+        checkCudaError(cudaEventCreateWithFlags(&nccl.queued, cudaEventDisableTiming));
+      } catch (const std::exception& e) {
+        error = e.what();
+      }
+    }
+    usable = agree(error.empty(), MPI_MIN);
+    if (!usable)
+      why = error.empty() ? "NCCL failed to start on another rank" : error;
   }
-  ncclUniqueId id;
-  if (distRank() == 0)
-    check(nccl.getUniqueId(&id), "ncclGetUniqueId");
-  checkMpi(MPI_Bcast(&id, sizeof(id), MPI_BYTE, 0, distComm()));
-  check(nccl.commInitRank(&nccl.comm, distSize(), id, distRank()), "ncclCommInitRank");
-  // shortcut: the communicator is not destroyed, the process exit frees it
-  checkCudaError(cudaStreamCreateWithFlags(&nccl.stream, cudaStreamNonBlocking));
-  checkCudaError(cudaEventCreateWithFlags(&nccl.queued, cudaEventDisableTiming));
-  return true;
+  if (!usable && required)
+    throw std::runtime_error("MUMAXPLUS_COMM=nccl: " + why);
+  return usable;
 }
 
 }  // namespace
 
 bool distNccl() {
-  static const bool on = start();
-  return on;
+  // decided once: an error is not retried, so the ranks stay in step
+  static int state = -1;
+  if (state < 0) {
+    state = 0;
+    state = start();
+  }
+  return state == 1;
 }
 
 void distNcclPost(const std::vector<DistMessage>& messages, cudaEvent_t done) {

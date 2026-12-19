@@ -1,8 +1,11 @@
 #pragma once
 
+#include <deque>
 #include <memory>
 #include <string>
+#include <utility>
 
+#include "field.hpp"
 #include "fieldquantity.hpp"
 #include "strayfieldkernel.hpp"
 
@@ -166,4 +169,8 @@ class StrayField : public FieldQuantity {
   std::shared_ptr<const System> system_;
   const Magnet* magnet_;
   std::unique_ptr<StrayFieldExecutor> executor_;
+  // the field at stage 0 of the last Runge-Kutta steps, for the extrapolation
+  // to the later stages (MUMAXPLUS_DEMAG_EXTRAPOLATION)
+  mutable std::deque<std::pair<double, Field>> history_;
+  mutable long long historyChanges_ = -1;  // stateChanges() of the history
 };

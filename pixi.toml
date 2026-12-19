@@ -51,6 +51,8 @@ gxx_linux-64 = "14.*"
 [feature.mpi.dependencies]
 openmpi = ">=5"
 openmpi-mpicxx = ">=5"
+# GPU to GPU over NVLink, NVSwitch and InfiniBand, loaded at run time
+nccl = ">=2.18"
 
 [feature.mpi.activation.env]
 MUMAXPLUS_MPI = "1"

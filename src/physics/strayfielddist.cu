@@ -239,7 +239,13 @@ class DistFFT {
   long stage1;                          // complex values in [max rows][pz][pxc]
   long slab;                            // complex values in [py][pz][nxs]
 
-  DistFFT(std::vector<int> inRows, std::vector<int> outRows, int py_, int pz_, int px_)
+  // halfOk: the all-to-all may use halved precision (not for the kernel)
+  DistFFT(std::vector<int> inRows,
+          std::vector<int> outRows,
+          int py_,
+          int pz_,
+          int px_,
+          bool halfOk)
       : P(distSize()),
         rank(distRank()),
         py(py_),
@@ -290,7 +296,10 @@ class DistFFT {
       hostSend.resize(maxBuf);
       hostRecv.resize(maxBuf);
     }
-    half = halfTransfer() && P > 1;
+    // as rank 0 says, so that all ranks send values of the same size
+    int h = halfOk && halfTransfer() && P > 1;
+    checkMpi(MPI_Bcast(&h, 1, MPI_INT, 0, distComm()));
+    half = h;
     if (half) {
       lowSend = GpuBuffer<lowp>(static_cast<size_t>(maxBuf));
       lowRecv = GpuBuffer<lowp>(static_cast<size_t>(maxBuf));
@@ -575,7 +584,7 @@ StrayFieldDistExecutor::StrayFieldDistExecutor(const Magnet* magnet,
   impl_->nk = p.z == 1 && impl_->kernelGrid.origin().z == 0 ? 4 : 6;
   // magnet rows: the same split as the System
   std::vector<int> rows = rowCounts(impl_->size.y, distSize());
-  impl_->fft.reset(new DistFFT(rows, rows, p.y, p.z, p.x));
+  impl_->fft.reset(new DistFFT(rows, rows, p.y, p.z, p.x, true));
   // the kernels below are launched with int sizes
   long kernelRows = (p.y + distSize() - 1) / distSize() + 1;
   if (impl_->fft->slab > INT_MAX || kernelRows * p.z * p.x > INT_MAX)
@@ -594,7 +603,8 @@ Field StrayFieldDistExecutor::exec() const {
     memoryPool.releaseUnused();
     // this rank's rows of the kernel, computed on a sub-grid (the kernel only
     // depends on the absolute coordinates), then transformed
-    DistFFT fk(rowCounts(d.py, fft.P), std::vector<int>(fft.P, 0), d.py, d.pz, d.px);
+    DistFFT fk(rowCounts(d.py, fft.P), std::vector<int>(fft.P, 0), d.py, d.pz, d.px,
+               false);
     long nK = static_cast<long>(fk.nyl) * d.pz * d.px;
     GpuBuffer<real> r(static_cast<size_t>(std::max(1L, nK)));
     GpuBuffer<complex> packed(static_cast<size_t>(std::max(fk.stage1, fk.slab)));

@@ -29,6 +29,8 @@ add_library(core STATIC
     scalarquantity.hpp
     shift.cu
     shift.hpp
+    statechanges.cpp
+    statechanges.hpp
     stepper.cpp
     stepper.hpp
     system.cpp

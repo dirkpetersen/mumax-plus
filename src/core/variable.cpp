@@ -1,5 +1,7 @@
 #include "variable.hpp"
 
+#include "statechanges.hpp"
+
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -52,6 +54,7 @@ const Field& Variable::fieldOwnedRows() const {
 }
 
 void Variable::set(const Field& src) const {
+  markStateChange();
   if (src.system() != field_->system()) {
     throw std::runtime_error(
         "Can not set the variable because the given field variable is defined "
@@ -63,6 +66,7 @@ void Variable::set(const Field& src) const {
 }
 
 void Variable::set(real value) const {
+  markStateChange();
   if (ncomp() != 1)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 1");
@@ -71,6 +75,7 @@ void Variable::set(real value) const {
 }
 
 void Variable::set(real3 value) const {
+  markStateChange();
   if (ncomp() != 3)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 3");
@@ -81,6 +86,7 @@ void Variable::set(real3 value) const {
 }
 
 void Variable::setInRegion(const unsigned int region_idx, real value) const {
+  markStateChange();
   if (ncomp() != 1)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 1");
@@ -89,6 +95,7 @@ void Variable::setInRegion(const unsigned int region_idx, real value) const {
 }
 
 void Variable::setInRegion(const unsigned int region_idx, real3 value) const {
+  markStateChange();
   if (ncomp() != 3)
     throw std::runtime_error("Variable has " + std::to_string(ncomp()) +
                              "components instead of 3");

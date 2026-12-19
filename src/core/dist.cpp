@@ -401,16 +401,21 @@ void HaloExchange::start(const Field& f) {
       checkCudaError(cudaEventCreateWithFlags(&d.done, cudaEventDisableTiming));
     size_t bytes = size * sizeof(real);
     std::vector<DistMessage> m;
-    // the order of the sends and receives matters when up and down are the
-    // same rank (two ranks, periodic in y): NCCL pairs them in order
-    if (d.down != MPI_PROC_NULL)
-      m.push_back({false, d.buf[2], bytes, d.down});
-    if (d.up != MPI_PROC_NULL)
-      m.push_back({false, d.buf[3], bytes, d.up});
-    if (d.up != MPI_PROC_NULL)
-      m.push_back({true, d.buf[0], bytes, d.up});
-    if (d.down != MPI_PROC_NULL)
-      m.push_back({true, d.buf[1], bytes, d.down});
+    if (d.up != MPI_PROC_NULL && d.up == d.down) {
+      // two ranks, periodic in y: one message each way. The buffers lie in a
+      // row, so [send up, send down] lands in [from down, from up].
+      m.push_back({false, d.buf[2], 2 * bytes, d.down});
+      m.push_back({true, d.buf[0], 2 * bytes, d.up});
+    } else {
+      if (d.down != MPI_PROC_NULL)
+        m.push_back({false, d.buf[2], bytes, d.down});
+      if (d.up != MPI_PROC_NULL)
+        m.push_back({false, d.buf[3], bytes, d.up});
+      if (d.up != MPI_PROC_NULL)
+        m.push_back({true, d.buf[0], bytes, d.up});
+      if (d.down != MPI_PROC_NULL)
+        m.push_back({true, d.buf[1], bytes, d.down});
+    }
     distNcclPost(m, d.done);
     d.unpacking = false;
     reset.posted = true;

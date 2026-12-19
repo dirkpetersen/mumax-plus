@@ -54,6 +54,46 @@ mumax⁺ then uses that library, and finds at run time if it is CUDA-aware.
 Other MPI libraries (MPICH, Intel MPI, Cray MPICH, MVAPICH) cannot work with
 the wheels: build mumax⁺ from source with them.
 
+GPU to GPU with NCCL (NVLink, NVSwitch)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With NCCL, the GPU data of a distributed run (the halo rows and the demag
+all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
+and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
+also the Open MPI of the wheels, which then only starts the processes.
+Install NCCL in the same environment:
+
+.. code-block:: bash
+
+   pip install "mumaxplus[nccl]"   # or: pip install nvidia-nccl-cu12
+
+The pixi environments ``mpi`` and ``mpi-cuda12`` include NCCL.
+
+mumax⁺ uses NCCL when it finds ``libnccl.so.2`` and every process has its own
+GPU. NCCL runs on its own CUDA stream, so the transfers overlap the FFTs of
+the demag. ``MUMAXPLUS_COMM=mpi`` turns NCCL off, and ``MUMAXPLUS_COMM=nccl``
+stops the run with an error if NCCL cannot be used. ``_cpp.mpi_nccl()`` tells
+if a run uses it. ``examples/distributed_scaling.py`` shows the method in its
+last column.
+
+Options for more speed
+~~~~~~~~~~~~~~~~~~~~~~
+
+Two settings make a run faster for a small error. Both are off by default.
+Compare a short run with and without them before you use them for results.
+
+- ``MUMAXPLUS_HALF_TRANSFER=1`` sends the demag all-to-all in half the bytes:
+  bfloat16 in a single precision build (a relative error of about 2⁻⁹ in each
+  transferred value), float32 in a double precision build. It helps most when
+  the GPUs are connected by PCIe or a network.
+- ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4`` computes the demag only at the first
+  stage of each Runge-Kutta step. The later stages use a polynomial of this
+  degree (1 to 6) through the values of the last steps. This removes most of
+  the demag work, on one GPU too. A change of a variable or a parameter
+  between steps (by the script, ``relax`` or ``minimize``) starts the history
+  again. Each value in the history is a copy of the demag field (12 bytes a
+  cell in single precision).
+
 Launch
 ------
 
@@ -147,10 +187,11 @@ Limits
 ------
 
 - Each process must own 2 rows (y) of the magnet or more.
-- Without CUDA-aware MPI, the halo rows and the demag data go through host
-  memory. This is the case with the Open MPI of the pip wheels. With a
-  CUDA-aware Open MPI and UCX, set ``OMPI_MCA_pml=ucx`` so that they go from
-  GPU to GPU.
+- Without NCCL or CUDA-aware MPI, the halo rows and the demag data go through
+  host memory. This is the case with the Open MPI of the pip wheels, unless
+  NCCL is installed. With a CUDA-aware Open MPI and UCX, set
+  ``OMPI_MCA_pml=ucx`` so that they go from GPU to GPU.
+- NCCL needs one GPU per process.
 - ``save_ovf`` needs a file system that all processes share, and the
   directory of the file must exist.
 - ``save_ovf`` writes little-endian data; the processes must run on

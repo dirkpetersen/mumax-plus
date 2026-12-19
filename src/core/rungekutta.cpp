@@ -10,6 +10,7 @@
 #include "fieldops.hpp"
 #include "fieldquantity.hpp"
 #include "reduce.hpp"
+#include "statechanges.hpp"
 #include "timesolver.hpp"
 #include "variable.hpp"
 
@@ -34,6 +35,7 @@ void RungeKuttaStepper::step() {
     equations.emplace_back(eq, *this);
 
   real t0 = solver_->time();
+  TimeStepScope scope;  // the sets of x below are part of the step
 
   bool success = false;
   while (!success) {
@@ -42,6 +44,7 @@ void RungeKuttaStepper::step() {
     // apply the stages
     for (int stage = 0; stage < nStages(); stage++) {
       solver_->setTime(t0 + dt * butcher_.nodes[stage]);
+      scope.setStage(stage);
       for (auto& eq : equations)
         eq.setStageX(stage);
       for (auto& eq : equations)

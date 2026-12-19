@@ -1,14 +1,19 @@
 #include "strayfield.hpp"
 
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include "altermagnet.hpp"
 #include "antiferromagnet.hpp"
 #include "ferromagnet.hpp"
+#include "field.hpp"
+#include "fieldops.hpp"
 #include "magnet.hpp"
 #include "ncafm.hpp"
 #include "parameter.hpp"
+#include "statechanges.hpp"
 #include "strayfieldbrute.hpp"
 #include "strayfielddist.hpp"
 #include "strayfieldfft.hpp"
@@ -123,11 +128,70 @@ std::shared_ptr<const System> StrayField::system() const {
   return system_;
 }
 
+// Degree of the polynomial in time that gives the stray field at the later
+// stages of a Runge-Kutta step from its values at stage 0 of the last steps
+// (MUMAXPLUS_DEMAG_EXTRAPOLATION, 1 to 6); 0 (the default) computes it at every
+// stage. It saves most of the stray field work, at the cost of a small error.
+static int extrapolationDegree() {
+  static const int degree = [] {
+    const char* env = std::getenv("MUMAXPLUS_DEMAG_EXTRAPOLATION");
+    if (!env)
+      return 0;
+    std::string value(env);
+    if (value.size() != 1 || value[0] < '0' || value[0] > '6')
+      throw std::runtime_error(
+          "MUMAXPLUS_DEMAG_EXTRAPOLATION should be 0 to 6, not '" + value + "'");
+    return value[0] - '0';
+  }();
+  return degree;
+}
+
 Field StrayField::eval() const {
   if (assuredZero()) {
     return Field(system(), ncomp(), 0.0);
   }
-  return executor_->exec();
+  int degree = extrapolationDegree();
+  int stage = timeStepStage();
+  if (degree == 0 || stage < 0)  // outside a step: always the exact field
+    return executor_->exec();
+  // a change outside a step makes the old values useless (on every rank alike)
+  if (historyChanges_ != stateChanges()) {
+    history_.clear();
+    historyChanges_ = stateChanges();
+  }
+  double t = magnet_->world()->time();
+  size_t points = static_cast<size_t>(degree) + 1;
+  if (stage > 0 && history_.size() == points) {
+    // Lagrange polynomial through the stored points, in time relative to the
+    // last point and scaled by the span, so that the weights stay well sized
+    double t0 = history_.back().first;
+    double span = t0 - history_.front().first;
+    Field h(system(), ncomp(), 0.0);
+    for (size_t j = 0; j < points; j++) {
+      double w = 1, tj = (history_[j].first - t0) / span;
+      for (size_t k = 0; k < points; k++)
+        if (k != j)
+          w *= ((t - t0) / span - (history_[k].first - t0) / span) /
+               (tj - (history_[k].first - t0) / span);
+      addTo(h, static_cast<real>(w), history_[j].second);
+    }
+    return h;
+  }
+  Field h = executor_->exec();
+  if (stage == 0) {
+    // a step that is tried again starts at the same time: replace that point;
+    // a time that goes back (set by the script) starts a new history
+    if (!history_.empty() && t <= history_.back().first) {
+      if (t == history_.back().first)
+        history_.pop_back();
+      else
+        history_.clear();
+    }
+    history_.emplace_back(t, h);
+    if (history_.size() > points)
+      history_.pop_front();
+  }
+  return h;
 }
 
 std::string StrayField::unit() const {

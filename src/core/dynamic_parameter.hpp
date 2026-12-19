@@ -1,5 +1,7 @@
 #pragma once
 
+#include "statechanges.hpp"
+
 #include <functional>
 #include <memory>
 #include <utility>
@@ -27,6 +29,7 @@ class DynamicParameter {
    * @param term time-dependent function.
    */
   void addTimeDependentTerm(const std::function<T(real)>& term) {
+    markStateChange();
     time_dep_terms.emplace_back(std::function<T(real)>(term), Field());
   }
   /** Add time-dependent function that is the same for every grid cell.
@@ -41,10 +44,14 @@ class DynamicParameter {
    *             depend on cell coordinates. The input value will be copied.
    */
   void addTimeDependentTerm(const std::function<T(real)>& term, const Field& mask) {
+    markStateChange();
     time_dep_terms.emplace_back(std::function<T(real)>(term), Field(mask));
   }
   /** Remove all time-dependet terms and their masks. */
-  void removeAllTimeDependentTerms() { time_dep_terms.clear(); }
+  void removeAllTimeDependentTerms() {
+    markStateChange();
+    time_dep_terms.clear();
+  }
   /** Return true if parameter has non-zero time dependent terms. */
   bool isDynamic() const noexcept { return !time_dep_terms.empty(); }
   /** Return true if dynamic parameter values are independent of the cell

@@ -1,3 +1,4 @@
+#include "statechanges.hpp"
 #include <algorithm>
 #include <string>
 
@@ -34,16 +35,19 @@ __global__ void k_set(real* values, real value, size_t valuesLimit) {
 }
 
 void InterParameter::setBuffer(real value) {
+  markStateChange();
   cudaLaunch(valuesLimit_, k_set, valuesBuffer_.get(), value, valuesLimit_);
 }
 
 void InterParameter::set(real value) {
+  markStateChange();
   uniformValue_ = value;
   if (valuesBuffer_.size() > 0)
     valuesBuffer_.recycle();
 }
 
 void InterParameter::setIntraRegionValue(real value) {
+  markStateChange();
   if (valuesLimit_ == 0) {
     // There is only region 0: intraRegionValue is the only possible value
     set(value);
@@ -61,6 +65,7 @@ void InterParameter::setIntraRegionValue(real value) {
 }
 
 void InterParameter::setBetween(unsigned int i, unsigned int j, real value) {
+  markStateChange();
   system_->checkIdxInRegions(i);
   system_->checkIdxInRegions(j);
   if (i == j) {
