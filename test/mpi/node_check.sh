@@ -24,7 +24,8 @@ done
 $RUN python -m pytest -p no:cacheprovider -q -rfs test_demag_extrapolation.py 2>&1 | tail -2
 cd ..
 
-NP=1; for n in 2 4 8; do [ "$n" -le "$NGPU" ] && NP="$NP,$n"; done
+NP=1; for n in 2 4 8; do [ "$n" -lt "$NGPU" ] && NP="$NP,$n"; done
+[ "$NGPU" -gt 1 ] && NP="$NP,$NGPU"  # also all GPUs, such as 3
 for grid in 4096,4096,16 2048,2048,8; do
   echo "=== speed, grid $grid"
   for mode in "MUMAXPLUS_COMM=nccl" "MUMAXPLUS_COMM=nccl MUMAXPLUS_HALF_TRANSFER=1" \
