@@ -9,9 +9,10 @@ For all runs:
 - One MPI process per GPU. Request whole GPUs (`-g 8`), not GPU fractions.
 - `--large-shm`: MPI between processes in one pod uses `/dev/shm`. The
   default of 64 MB is too small.
-- `OMPI_MCA_pml=ucx` uses CUDA-aware MPI (UCX), so that data goes GPU to GPU
-  (NVLink in one pod). The scaling example prints a note when MPI is not
-  CUDA-aware.
+- NCCL sends the data GPU to GPU (NVLink and NVSwitch in one pod). The pixi
+  environments include it; with pip, install `nvidia-nccl-cu12` too. Without
+  NCCL, `OMPI_MCA_pml=ucx` uses CUDA-aware MPI (UCX). The scaling example shows
+  the method in its last column.
 - `OMPI_ALLOW_RUN_AS_ROOT=1` and `OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1`: most
   containers run as root, and `mpirun` refuses root without them.
 
@@ -21,9 +22,10 @@ over NVLink. Use more nodes only for a grid that does not fit on 8 GPUs.
 ## 1. Quickest: the pip wheel
 
 The release wheels include Open MPI and `mpirun`, so any CUDA image with Python
-works and nothing is compiled. This Open MPI is not CUDA-aware: the data
-between the GPUs goes through host memory. For GPU-to-GPU transfers, use
-method 2 or 3.
+works and nothing is compiled. This Open MPI is not CUDA-aware: without NCCL the data
+between the GPUs goes through host memory, more than 10 times slower on a DGX. For
+GPU-to-GPU transfers, use a release after 1.2.2+dp3 with
+`pip install "mumaxplus[nccl]"`, or method 2, 3 or 4.
 
 ```bash
 runai training standard submit mumaxplus-run -p PROJECT -g 8 --large-shm \
@@ -36,7 +38,27 @@ runai training standard submit mumaxplus-run -p PROJECT -g 8 --large-shm \
     /tmp/v/bin/mpirun -n 8 /tmp/v/bin/python myscript.py'
 ```
 
-## 2. No custom image: pixi on a shared volume
+## 2. No root, no volume: build in the job
+
+The pixi image needs nothing else, and the job does not need root. It clones
+the repository, builds with NCCL, runs the distributed tests and times the
+runs (`test/mpi/node_check.sh`). The build takes about 15 minutes.
+
+```bash
+runai training standard submit mumaxplus-check -p PROJECT -g 4 --large-shm \
+  --cpu-memory-request 128G -i ghcr.io/prefix-dev/pixi:latest \
+  --command -- bash -c 'export HOME=/tmp/home PIXI_CACHE_DIR=/tmp/pixicache &&
+    mkdir -p $HOME && cd /tmp &&
+    pixi exec git clone -q --depth 1 -b multi-gpu https://github.com/dirkpetersen/mumax-plus w &&
+    cd w && pixi exec git submodule update --init -q --depth 1 &&
+    bash test/mpi/node_check.sh'
+runai training standard logs mumaxplus-check -p PROJECT --follow
+```
+
+To run your own script after the build, replace the last line of the command
+with `pixi run -e mpi-cuda12 mpirun -n 4 python myscript.py`.
+
+## 3. No custom image: pixi on a shared volume
 
 Any image with `curl` and `git` works, for example `buildpack-deps:noble-scm`.
 The GPU driver comes from the node. pixi installs CUDA, the compiler and MPI.
@@ -64,7 +86,7 @@ runai training standard submit mumaxplus-scaling -p PROJECT -g 8 --large-shm \
   --command -- /work/pixi/bin/pixi run -e mpi python examples/distributed_scaling.py --np 1,2,4,8
 ```
 
-## 3. Prebuilt image
+## 4. Prebuilt image
 
 The `Dockerfile` at the top of the repository gives an image with the MPI
 build in `/opt/mumaxplus`. Use it for a fast start with the same software in

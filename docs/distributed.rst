@@ -76,6 +76,34 @@ stops the run with an error if NCCL cannot be used. ``_cpp.mpi_nccl()`` tells
 if a run uses it. ``examples/distributed_scaling.py`` shows the method in its
 last column.
 
+Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Grid
+     - GPUs
+     - NCCL
+     - MPI through the host
+     - NCCL and ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4``
+   * - 2048 × 2048 × 8
+     - 1
+     - 158.5 ms
+     - 158.5 ms
+     - 80.6 ms
+   * - 2048 × 2048 × 8
+     - 2
+     - 91.8 ms
+     - 1092 ms
+     - 44.1 ms
+   * - 4096 × 4096 × 16
+     - 2
+     - 772 ms
+     - 8930 ms
+     - 353 ms
+
+The 4096 × 4096 × 16 grid (268 million cells) does not fit on one H200.
+
 Options for more speed
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -84,15 +112,16 @@ Compare a short run with and without them before you use them for results.
 
 - ``MUMAXPLUS_HALF_TRANSFER=1`` sends the demag all-to-all in half the bytes:
   bfloat16 in a single precision build (a relative error of about 2⁻⁹ in each
-  transferred value), float32 in a double precision build. It helps most when
-  the GPUs are connected by PCIe or a network.
+  transferred value), float32 in a double precision build. It helps only when
+  the GPUs are connected by PCIe or a network. With NVSwitch it gave no gain.
 - ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4`` computes the demag only at the first
   stage of each Runge-Kutta step. The later stages use a polynomial of this
   degree (1 to 6) through the values of the last steps. This removes most of
   the demag work, on one GPU too. A change of a variable or a parameter
   between steps (by the script, ``relax`` or ``minimize``) starts the history
-  again. Each value in the history is a copy of the demag field (12 bytes a
-  cell in single precision).
+  again. Steps with a temperature always use the exact demag, because the
+  thermal field is random. Each value in the history is a copy of the demag
+  field (12 bytes a cell in single precision).
 
 Launch
 ------
