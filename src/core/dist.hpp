@@ -96,6 +96,9 @@ class DistTimer {
   double start_ = 0;
 };
 
+/** The value of rank 0 on every rank (for settings that all ranks must share). */
+int distBcastInt(int value);
+
 /** Global maximum and sum of one value per rank. */
 real distMax(real value);
 real distSum(real value);

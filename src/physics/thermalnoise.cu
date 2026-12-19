@@ -83,5 +83,6 @@ Field evalThermalNoise(const Ferromagnet* magnet) {
 }
 
 FM_FieldQuantity thermalNoiseQuantity(const Ferromagnet* magnet) {
-  return FM_FieldQuantity(magnet, evalThermalNoise, 3, "thermalNoise", "");
+  return FM_FieldQuantity(magnet, evalThermalNoise, 3, "thermalNoise", "",
+                          thermalNoiseAssuredZero);
 }

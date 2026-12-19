@@ -297,8 +297,17 @@ class DistFFT {
       hostRecv.resize(maxBuf);
     }
     // as rank 0 says, so that all ranks send values of the same size
-    int h = halfOk && halfTransfer() && P > 1;
+    int h = 0;  // -1: a bad value, an error on all ranks
+    if (rank == 0 && halfOk && P > 1) {
+      try {
+        h = halfTransfer();
+      } catch (const std::exception&) {
+        h = -1;
+      }
+    }
     checkMpi(MPI_Bcast(&h, 1, MPI_INT, 0, distComm()));
+    if (h < 0)
+      throw std::runtime_error("MUMAXPLUS_HALF_TRANSFER should be 0 or 1");
     half = h;
     if (half) {
       lowSend = GpuBuffer<lowp>(static_cast<size_t>(maxBuf));

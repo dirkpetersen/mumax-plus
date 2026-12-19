@@ -98,6 +98,9 @@ void distAbort(int code) {
 bool distCudaAware() {
   return false;
 }
+int distBcastInt(int value) {
+  return value;
+}
 real distMax(real value) {
   return value;
 }
@@ -276,6 +279,13 @@ void distAbort(int code) {
     MPI_Abort(MPI_COMM_WORLD, code);
   std::exit(code);
 }
+int distBcastInt(int value) {
+  int started;
+  MPI_Initialized(&started);
+  if (started)
+    check(MPI_Bcast(&value, 1, MPI_INT, 0, comm));
+  return value;
+}
 real distMax(real value) {
   real result;
   check(MPI_Allreduce(&value, &result, 1, MPI_REAL_T, MPI_MAX, comm));
@@ -377,7 +387,8 @@ void HaloExchange::start(const Field& f) {
   // NCCL and CUDA-aware MPI send the rows from GPU buffers, else they go
   // through the host
   d.nccl = distNccl();
-  d.aware = d.nccl || distCudaAware();
+  bool aware = distCudaAware();  // read also with NCCL: a bad value is an error
+  d.aware = d.nccl || aware;
   if (d.aware) {
     if (d.gpu.size() < 4 * size)
       d.gpu.allocate(4 * size);

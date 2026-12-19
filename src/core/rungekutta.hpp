@@ -30,6 +30,7 @@ class RungeKuttaStepper::RungeKuttaStageExecutor {
   void setStageX(int);
   void setFinalX();
   void resetX();
+  bool hasNoise() const { return noise.has_value(); }
   real getError() const;
 
  private:

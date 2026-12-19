@@ -21,6 +21,7 @@ TimeSolver::TimeSolver() {
 TimeSolver::~TimeSolver() {}
 
 void TimeSolver::setRungeKuttaMethod(RKmethod method) {
+  markStateChange();
   stepper_ = std::make_unique<RungeKuttaStepper>(this, method);
   if (!fixedTimeStep_)
     timestep_ = sensibleTimeStep();
@@ -78,6 +79,7 @@ real TimeSolver::sensibleTimeStep() const {
 }
 
 void TimeSolver::setEquations(std::vector<DynamicEquation> eqs) {
+  markStateChange();
   eqs_ = eqs;
   if (!fixedTimeStep_)
     timestep_ = sensibleTimeStep();

@@ -10,13 +10,20 @@ long long stateChanges();
 void markStateChange();
 /** Stage of the Runge-Kutta step in progress, -1 outside a step. */
 int timeStepStage();
+/** Number of the Runge-Kutta step in progress (counts all steps). */
+long long timeStepNumber();
+/** Time of the stage in progress, in double precision also in a single
+ *  precision build: the solver time is a float there. */
+double timeStepTime();
+/** False in a step with a noise term (temperature): its field is random. */
+bool timeStepSmooth();
 
-/** Marks its scope as a Runge-Kutta step; setStage tells the stage. */
+/** Marks its scope as one Runge-Kutta step. */
 class TimeStepScope {
  public:
-  TimeStepScope();
+  explicit TimeStepScope(bool smooth);
   ~TimeStepScope();
   TimeStepScope(const TimeStepScope&) = delete;
   TimeStepScope& operator=(const TimeStepScope&) = delete;
-  void setStage(int stage);
+  void setStage(int stage, double time);
 };

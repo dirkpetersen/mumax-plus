@@ -173,4 +173,6 @@ class StrayField : public FieldQuantity {
   // to the later stages (MUMAXPLUS_DEMAG_EXTRAPOLATION)
   mutable std::deque<std::pair<double, Field>> history_;
   mutable long long historyChanges_ = -1;  // stateChanges() of the history
+  mutable long long historyStep_ = -2;     // step of the last stored value
+  mutable int degree_ = -1;                // of the extrapolation; -1: not read yet
 };

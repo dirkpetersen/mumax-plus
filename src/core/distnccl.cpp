@@ -114,14 +114,15 @@ bool start() {
   std::string mode = "auto";
   if (const char* env = std::getenv("MUMAXPLUS_COMM"))
     mode = env;
-  if (mode != "auto" && mode != "nccl" && mode != "mpi")
-    throw std::runtime_error("MUMAXPLUS_COMM should be auto, nccl or mpi, not '" +
-                             mode + "'");
+  bool invalid = mode != "auto" && mode != "nccl" && mode != "mpi";
   // Every rank must take the same path, also if the environment differs
   // between nodes: all collective calls below run on every rank, and a rank
   // that asks for MPI makes all use MPI.
   bool loaded = mode != "mpi" && load();
   bool gpu = ownGpu();
+  // a bad value on one rank stops all ranks, after the same collective calls
+  if (agree(invalid, MPI_MAX))
+    throw std::runtime_error("MUMAXPLUS_COMM should be auto, nccl or mpi on every rank");
   bool required = agree(mode == "nccl", MPI_MAX);
   int usable = agree(mode != "mpi" && loaded && gpu, MPI_MIN);
   std::string why = !loaded ? "libnccl.so.2 not found (pip install nvidia-nccl-cu12)"

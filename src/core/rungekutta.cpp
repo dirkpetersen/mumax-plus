@@ -35,7 +35,14 @@ void RungeKuttaStepper::step() {
     equations.emplace_back(eq, *this);
 
   real t0 = solver_->time();
-  TimeStepScope scope;  // the sets of x below are part of the step
+  // the sum of the steps in double precision, for the times of the stages in
+  // the demag extrapolation (a float time is too coarse in long runs). Only
+  // differences count: a time set by the script is a state change.
+  static double exactTime = 0;
+  bool smooth = true;  // no random term: the fields change smoothly
+  for (auto& eq : equations)
+    smooth = smooth && !eq.hasNoise();
+  TimeStepScope scope(smooth);  // the sets of x below are part of the step
 
   bool success = false;
   while (!success) {
@@ -44,7 +51,7 @@ void RungeKuttaStepper::step() {
     // apply the stages
     for (int stage = 0; stage < nStages(); stage++) {
       solver_->setTime(t0 + dt * butcher_.nodes[stage]);
-      scope.setStage(stage);
+      scope.setStage(stage, exactTime + static_cast<double>(dt) * butcher_.nodes[stage]);
       for (auto& eq : equations)
         eq.setStageX(stage);
       for (auto& eq : equations)
@@ -57,8 +64,10 @@ void RungeKuttaStepper::step() {
       eq.setFinalX();
 
     // nothing more to do if time step is fixed
-    if (!solver_->hasAdaptiveTimeStep())
+    if (!solver_->hasAdaptiveTimeStep()) {
+      exactTime += dt;
       break;
+    }
 
     // loop over equations and get the largest error
     real error = 0.0;
@@ -67,6 +76,8 @@ void RungeKuttaStepper::step() {
         error = e;
 
     success = error < solver_->maxError();
+    if (success)
+      exactTime += dt;
 
     // update the timestep
     real corrFactor;

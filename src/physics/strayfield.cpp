@@ -7,6 +7,7 @@
 
 #include "altermagnet.hpp"
 #include "antiferromagnet.hpp"
+#include "dist.hpp"
 #include "ferromagnet.hpp"
 #include "field.hpp"
 #include "fieldops.hpp"
@@ -61,6 +62,7 @@ StrayField::StrayField(const Magnet* magnet,
                        double eps,
                        double switchingradius)
     : magnet_(magnet), system_(system) {
+  history_.clear();  // another kernel
   executor_ =
       StrayFieldExecutor::create(magnet_, system_, method, order, eps, switchingradius);
 }
@@ -73,6 +75,7 @@ StrayField::StrayField(const Magnet* magnet,
                        double switchingradius)
     : magnet_(magnet), executor_(nullptr) {
   system_ = std::make_shared<System>(magnet->world(), grid);
+  history_.clear();  // another kernel
   executor_ =
       StrayFieldExecutor::create(magnet_, system_, method, order, eps, switchingradius);
 }
@@ -81,7 +84,8 @@ StrayField::~StrayField() {}
 
 void StrayField::setMethod(StrayFieldExecutor::Method method) {
   if (executor_->method() != method) {
-    executor_ =
+    history_.clear();  // another kernel
+  executor_ =
         StrayFieldExecutor::create(magnet_, system_, method, executor_->order(),
                                    executor_->eps(), executor_->switchingradius());
   }
@@ -89,7 +93,8 @@ void StrayField::setMethod(StrayFieldExecutor::Method method) {
 
 void StrayField::setOrder(int order) {
   if (executor_->order() != order) {
-    executor_ =
+    history_.clear();  // another kernel
+  executor_ =
         StrayFieldExecutor::create(magnet_, system_, executor_->method(), order,
                                    executor_->eps(), executor_->switchingradius());
   }
@@ -97,6 +102,7 @@ void StrayField::setOrder(int order) {
 
 void StrayField::setEps(double eps) {
   if (executor_->eps() != eps) {
+    history_.clear();  // another kernel
     executor_ = StrayFieldExecutor::create(magnet_, system_, executor_->method(),
                                            executor_->order(), eps,
                                            executor_->switchingradius());
@@ -105,6 +111,7 @@ void StrayField::setEps(double eps) {
 
 void StrayField::setSwitchingradius(double R) {
   if (executor_->switchingradius() != R) {
+    history_.clear();  // another kernel
     executor_ = StrayFieldExecutor::create(magnet_, system_, executor_->method(),
                                            executor_->order(), executor_->eps(), R);
   }
@@ -132,55 +139,69 @@ std::shared_ptr<const System> StrayField::system() const {
 // stages of a Runge-Kutta step from its values at stage 0 of the last steps
 // (MUMAXPLUS_DEMAG_EXTRAPOLATION, 1 to 6); 0 (the default) computes it at every
 // stage. It saves most of the stray field work, at the cost of a small error.
+// Returns -1 for a bad value.
 static int extrapolationDegree() {
-  static const int degree = [] {
-    const char* env = std::getenv("MUMAXPLUS_DEMAG_EXTRAPOLATION");
-    if (!env)
-      return 0;
-    std::string value(env);
-    if (value.size() != 1 || value[0] < '0' || value[0] > '6')
-      throw std::runtime_error(
-          "MUMAXPLUS_DEMAG_EXTRAPOLATION should be 0 to 6, not '" + value + "'");
-    return value[0] - '0';
-  }();
-  return degree;
+  const char* env = std::getenv("MUMAXPLUS_DEMAG_EXTRAPOLATION");
+  if (!env)
+    return 0;
+  std::string value(env);
+  if (value.size() != 1 || value[0] < '0' || value[0] > '6')
+    return -1;
+  return value[0] - '0';
 }
 
 Field StrayField::eval() const {
   if (assuredZero()) {
     return Field(system(), ncomp(), 0.0);
   }
-  int degree = extrapolationDegree();
+  if (degree_ < 0) {
+    degree_ = extrapolationDegree();
+    // exec() is collective in a split system: all ranks must decide alike
+    if (system_->isSplit() || magnet_->system()->isSplit())
+      degree_ = distBcastInt(degree_);
+    if (degree_ < 0) {
+      degree_ = 0;
+      throw std::runtime_error("MUMAXPLUS_DEMAG_EXTRAPOLATION should be 0 to 6");
+    }
+  }
   int stage = timeStepStage();
-  if (degree == 0 || stage < 0)  // outside a step: always the exact field
+  // outside a step (outputs, energies): the exact field, history kept
+  if (degree_ == 0 || stage < 0)
     return executor_->exec();
-  // a change outside a step makes the old values useless (on every rank alike)
-  if (historyChanges_ != stateChanges()) {
+  if (!timeStepSmooth()) {  // a random term (temperature): no smooth history
+    history_.clear();
+    return executor_->exec();
+  }
+  // a change outside a step, or a step without a value (such as a run with
+  // the demag turned off) makes the old values useless
+  long long step = timeStepNumber();
+  if (historyChanges_ != stateChanges() || step > historyStep_ + 1) {
     history_.clear();
     historyChanges_ = stateChanges();
   }
-  double t = magnet_->world()->time();
-  size_t points = static_cast<size_t>(degree) + 1;
+  double t = timeStepTime();
+  size_t points = static_cast<size_t>(degree_) + 1;
   if (stage > 0 && history_.size() == points) {
     // Lagrange polynomial through the stored points, in time relative to the
     // last point and scaled by the span, so that the weights stay well sized
     double t0 = history_.back().first;
     double span = t0 - history_.front().first;
+    double x = (t - t0) / span;
     Field h(system(), ncomp(), 0.0);
     for (size_t j = 0; j < points; j++) {
-      double w = 1, tj = (history_[j].first - t0) / span;
+      double w = 1, xj = (history_[j].first - t0) / span;
       for (size_t k = 0; k < points; k++)
-        if (k != j)
-          w *= ((t - t0) / span - (history_[k].first - t0) / span) /
-               (tj - (history_[k].first - t0) / span);
+        if (k != j) {
+          double xk = (history_[k].first - t0) / span;
+          w *= (x - xk) / (xj - xk);
+        }
       addTo(h, static_cast<real>(w), history_[j].second);
     }
     return h;
   }
   Field h = executor_->exec();
   if (stage == 0) {
-    // a step that is tried again starts at the same time: replace that point;
-    // a time that goes back (set by the script) starts a new history
+    // a step that is tried again starts at the same time: replace that point
     if (!history_.empty() && t <= history_.back().first) {
       if (t == history_.back().first)
         history_.pop_back();
@@ -188,6 +209,7 @@ Field StrayField::eval() const {
         history_.clear();
     }
     history_.emplace_back(t, h);
+    historyStep_ = step;
     if (history_.size() > points)
       history_.pop_front();
   }

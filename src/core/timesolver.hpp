@@ -1,5 +1,7 @@
 #pragma once
 
+#include "statechanges.hpp"
+
 #include <functional>
 #include <memory>
 #include <vector>
@@ -50,7 +52,10 @@ class TimeSolver {
   void setMaxError(real maxError) { maxError_ = maxError; }
   void setSensibleFactor(real factor) { sensibleFactor_ = factor; }
   void setSensibleTimestepDefault(real dt);
-  void setTime(real time) { time_ = time; }
+  void setTime(real time) {
+    markStateChange();  // by the script, not counted inside a step
+    time_ = time;
+  }
   void setTimeStep(real dt) { timestep_ = dt; }
   void setUpperBound(real upperBound) { upperBound_ = upperBound; }
   void enableAdaptiveTimeStep() { fixedTimeStep_ = false; }
