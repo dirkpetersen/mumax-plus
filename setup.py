@@ -125,7 +125,7 @@ def _install_precommit_hook():
             check=True,
             env=env,
         )
-    except FileNotFoundError:
+    except OSError:  # not found, or not runnable (a container)
         print(
             "Note: 'pre-commit' executable not found; skipping git hook install. "
             "Make sure your conda env is active and includes pre-commit."
