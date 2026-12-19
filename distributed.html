@@ -1,0 +1,782 @@
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="./" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Distributed runs (multi-GPU) &#8212; mumax⁺ (fork by dirkpetersen)</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+<link href="_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/sphinx-book-theme.css?v=3c74b3bc" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="_static/logo.css?v=81431fe9" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d6fc788c" />
+  
+  <!-- So that users can add custom icons -->
+  <script src="_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
+<link rel="preload" as="script" href="_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+
+    <script src="_static/documentation_options.js?v=778ca11c"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    <script src="_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
+    <script src="_static/design-tabs.js?v=f930bc37"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'distributed';</script>
+    <script src="_static/js/svg-pan-zoom.min.js"></script>
+    <script src="_static/js/setup-pan-zoom.js"></script>
+    <link rel="icon" href="_static/nimble-plus.png"/>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="API" href="api.html" />
+    <link rel="prev" title="Installation" href="install.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+    <meta name="docbuild:last-update" content="2026-12-19, v1.2.2"/>
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search..."
+         aria-label="Search..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+<aside class="bd-header-announcement" aria-label="Announcement">
+  <div class="bd-header-announcement__content"><strong>Test fork: this site tests new infrastructure (multi-GPU, release wheels, documentation). It is not the official mumax⁺ and not for production use.</strong> This is a fork of <a href="https://github.com/mumax/plus">mumax⁺</a> by the <a href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University, Belgium</a>. The original project is at <a href="https://github.com/mumax/plus">github.com/mumax/plus</a> and its documentation at <a href="https://mumax.github.io/plus/">mumax.github.io/plus</a>. Please cite the original paper: L. Moreels et al., <a href="https://doi.org/10.1038/s41524-025-01893-y">"mumax+: extensible GPU-accelerated micromagnetics and beyond", npj Computational Materials 12, 71 (2026)</a>.</div>
+</aside>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+    
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="_static/nimble-plus.png" class="logo__image only-light" alt="mumax⁺ (fork by dirkpetersen) - Home"/>
+    <img src="_static/nimble-plus.png" class="logo__image only-dark pst-js-only" alt="mumax⁺ (fork by dirkpetersen) - Home"/>
+  
+  
+</a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Quick Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://www.ugent.be/we/solidstatesciences/dynamat/en" title="DyNaMat research group" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fas fa-university fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">DyNaMat research group</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/mumax/plus" title="Original GitHub repository (mumax/plus)" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fab fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">Original GitHub repository (mumax/plus)</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://www.nature.com/articles/s41524-025-01893-y" title="Paper" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fas fa-file-alt fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">Paper</span></a>
+        </li>
+</ul></div>
+        <div class="sidebar-primary-item">
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button></div>
+        <div class="sidebar-primary-item"><nav class="bd-links bd-docs-nav" aria-label="Main">
+    <div class="bd-toc-item navbar-nav active">
+        <ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="about_fork.html">About this fork</a></li>
+<li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
+<li class="toctree-l1 current active"><a class="current reference internal" href="#">Distributed runs (multi-GPU)</a></li>
+</ul>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="api.html">API</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.World.html">World</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Grid.html">Grid</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Magnet.html">Magnet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Ferromagnet.html">Ferromagnet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Antiferromagnet.html">Antiferromagnet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.NcAfm.html">NcAfm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Altermagnet.html">Altermagnet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.TimeSolver.html">TimeSolver</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.ScalarQuantity.html">ScalarQuantity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.FieldQuantity.html">FieldQuantity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Variable.html">Variable</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Parameter.html">Parameter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.InterParameter.html">InterParameter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.StrayField.html">StrayField</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.PoissonSystem.html">PoissonSystem</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.DmiTensor.html">DmiTensor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.BoundaryTraction.html">BoundaryTraction</a></li>
+<li class="toctree-l2"><a class="reference internal" href="_api/mumaxplus/mumaxplus.Window.html">Window</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="util.html">util</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.config.html">config</a></li>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.formulary.html">formulary</a></li>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.shape.html">shape</a></li>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.show.html">show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.voronoi.html">voronoi</a></li>
+<li class="toctree-l3"><a class="reference internal" href="_api/util/mumaxplus.util.mfm.html">mfm</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+</ul>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="tutorial.html">Tutorials</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/magnetization.html">Setting a magnetization configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/geometry.html">Geometry</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/shapes.html">Shapes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/regions.html">Regions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/stdp4.html">Micromagnetic standard problem #4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/langevin.html">Temperature</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/precision.html">Single and double floating-point precision</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorial/plot_field.html">The <code class="docutils literal notranslate"><span class="pre">plot_field</span></code> function</a></li>
+</ul>
+</details></li>
+</ul>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="examples.html">Examples</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="examples/stdp2.html">Standard Problem #2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/stdp_DW_pinning.html">Standard Problem: Domain Wall Pinning</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/magnetoelastics.html">Magnetoelastics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/DW_SAW.html">Domain wall motion with surface acoustic waves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/voronoi.html">Voronoi</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/Bloch_wall_altermagnet.html">Altermagnetic domain wall</a></li>
+<li class="toctree-l2"><a class="reference internal" href="examples/moving_window.html">Moving simulation window</a></li>
+</ul>
+</details></li>
+</ul>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="class_diagrams.html">Class Diagrams</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/quantities.html">Quantities</a></li>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/magnetics.html">Magnetics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/strayfield.html">Strayfield</a></li>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/timeintegration.html">Time Integration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/domain.html">Domain</a></li>
+<li class="toctree-l2"><a class="reference internal" href="diagrams/utilities.html">Utilities</a></li>
+</ul>
+</details></li>
+</ul>
+
+    </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+
+<div class="sbt-scroll-pixel-helper"></div>
+
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item"><button class="sidebar-toggle primary-toggle btn btn-sm" title="Toggle primary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <span class="fa-solid fa-bars"></span>
+</button></div>
+      
+    </div>
+  
+  
+    <div class="header-article-items__end">
+      
+        <div class="header-article-item">
+
+<div class="article-header-buttons">
+
+
+
+<button onclick="toggleFullScreen()"
+  class="btn btn-sm btn-fullscreen-button pst-navbar-icon"
+  title="Fullscreen mode"
+  data-bs-placement="bottom" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-expand"></i>
+  </span>
+
+</button>
+
+
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button>
+
+
+<button class="btn btn-sm pst-navbar-icon search-button search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <i class="fa-solid fa-magnifying-glass fa-lg"></i>
+</button>
+<button class="sidebar-toggle secondary-toggle btn btn-sm pst-navbar-icon" title="Toggle secondary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <span class="fa-solid fa-list"></span>
+</button>
+</div></div>
+      
+    </div>
+  
+</div>
+</div>
+              
+              
+
+<div id="jb-print-docs-body" class="onlyprint">
+    <h1>Distributed runs (multi-GPU)</h1>
+    <!-- Table of contents -->
+    <div id="print-main-content">
+        <div id="jb-print-toc">
+            
+            <div>
+                <h2> Contents </h2>
+            </div>
+            <nav aria-label="Page">
+                <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#options-for-more-speed">Options for more speed</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-work-is-split">How the work is split</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#collective-calls">Collective calls</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#output">Output</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#supported-and-refused">Supported and refused</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#example">Example</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#parameter-sweeps">Parameter sweeps</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#speed-up-and-clusters">Speed-up and clusters</a></li>
+</ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="distributed-runs-multi-gpu">
+<h1>Distributed runs (multi-GPU)<a class="headerlink" href="#distributed-runs-multi-gpu" title="Link to this heading">#</a></h1>
+<p>A world can be split over several processes with MPI, with one GPU for each
+process. This makes larger magnets possible than one GPU can hold. This feature
+is new and limited: read the list of what is supported below.</p>
+<section id="install">
+<h2>Install<a class="headerlink" href="#install" title="Link to this heading">#</a></h2>
+<p>The pip wheels (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>) include MPI. pip installs Open MPI from
+the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip package, with <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> in the <code class="docutils literal notranslate"><span class="pre">bin</span></code> folder of the venv.
+You do not have to compile anything.</p>
+<p>To build from source with MPI, install MPI (for example Open MPI) and its C++
+compiler wrapper, then build mumax⁺ with MPI on:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">MUMAXPLUS_MPI</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-v<span class="w"> </span>--no-deps<span class="w"> </span>.
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--no-deps</span></code> keeps pip from installing the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> package of the wheels,
+which would be loaded in place of your own MPI. Install the other dependencies
+of <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> first.</p>
+<p>The easiest way is the <code class="docutils literal notranslate"><span class="pre">mpi</span></code> environment of pixi (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>), which
+gives CUDA 13, Open MPI and the compilers:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pixi<span class="w"> </span>run<span class="w"> </span>-e<span class="w"> </span>mpi<span class="w"> </span>build
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">mumaxplus._cpp.MPI</span></code> is <code class="docutils literal notranslate"><span class="pre">True</span></code> in the wheels and in such a build. A build
+without MPI runs normal scripts as before, and refuses a distributed world
+under <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.</p>
+<section id="the-mpi-of-a-cluster">
+<h3>The MPI of a cluster<a class="headerlink" href="#the-mpi-of-a-cluster" title="Link to this heading">#</a></h3>
+<p>The Open MPI of the <code class="docutils literal notranslate"><span class="pre">openmpi</span></code> pip package is not CUDA-aware, and it does not
+have the settings that a cluster gives its own MPI for its network and batch
+system. With the Open MPI 5 of a cluster, you can keep the wheel: load the
+library of that MPI into each process and start the run with its <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>.
+Give the full path of <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>, because the venv puts the <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> of the
+pip package first in <code class="docutils literal notranslate"><span class="pre">PATH</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>/opt/openmpi/bin/mpirun<span class="w"> </span>-x<span class="w"> </span><span class="nv">LD_PRELOAD</span><span class="o">=</span>/opt/openmpi/lib/libmpi.so.40<span class="w"> </span>-n<span class="w"> </span><span class="m">4</span><span class="w"> </span>python<span class="w"> </span>script.py
+</pre></div>
+</div>
+<p>mumax⁺ then uses that library, and finds at run time if it is CUDA-aware.
+Other MPI libraries (MPICH, Intel MPI, Cray MPICH, MVAPICH) cannot work with
+the wheels: build mumax⁺ from source with them.</p>
+</section>
+<section id="gpu-to-gpu-with-nccl-nvlink-nvswitch">
+<h3>GPU to GPU with NCCL (NVLink, NVSwitch)<a class="headerlink" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch" title="Link to this heading">#</a></h3>
+<p>With NCCL, the GPU data of a distributed run (the halo rows and the demag
+all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
+and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
+also the Open MPI of the wheels, which then only starts the processes.
+Install NCCL in the same environment:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus[nccl]==1.2.2+dp4&quot;</span><span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
+<span class="c1"># or, next to an installed mumax⁺: pip install nvidia-nccl-cu12</span>
+</pre></div>
+</div>
+<p>The pixi environments <code class="docutils literal notranslate"><span class="pre">mpi</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi-cuda12</span></code> include NCCL.</p>
+<p>mumax⁺ uses NCCL when it finds <code class="docutils literal notranslate"><span class="pre">libnccl.so.2</span></code> and every process has its own
+GPU. NCCL runs on its own CUDA stream, so the transfers overlap the FFTs of
+the demag. <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_COMM=mpi</span></code> turns NCCL off, and <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_COMM=nccl</span></code>
+stops the run with an error if NCCL cannot be used. <code class="docutils literal notranslate"><span class="pre">_cpp.mpi_nccl()</span></code> tells
+if a run uses it. <code class="docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code> shows the method in its
+last column.</p>
+<p>Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Grid</p></th>
+<th class="head"><p>GPUs</p></th>
+<th class="head"><p>NCCL</p></th>
+<th class="head"><p>MPI through the host</p></th>
+<th class="head"><p>NCCL and <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
+<td><p>1</p></td>
+<td><p>158.5 ms</p></td>
+<td><p>158.5 ms</p></td>
+<td><p>80.6 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>2048 × 2048 × 8</p></td>
+<td><p>2</p></td>
+<td><p>91.8 ms</p></td>
+<td><p>1092 ms</p></td>
+<td><p>44.1 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>4096 × 4096 × 16</p></td>
+<td><p>2</p></td>
+<td><p>772 ms</p></td>
+<td><p>8930 ms</p></td>
+<td><p>353 ms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The 4096 × 4096 × 16 grid (268 million cells) does not fit on one H200.</p>
+</section>
+<section id="options-for-more-speed">
+<h3>Options for more speed<a class="headerlink" href="#options-for-more-speed" title="Link to this heading">#</a></h3>
+<p>Two settings make a run faster for a small error. Both are off by default.
+Compare a short run with and without them before you use them for results.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_HALF_TRANSFER=1</span></code> sends the demag all-to-all in half the bytes:
+bfloat16 in a single precision build (a relative error of about 2⁻⁹ in each
+transferred value), float32 in a double precision build. It helps only when
+the GPUs are connected by PCIe or a network. With NVSwitch it gave no gain.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code> computes the demag only at the first
+stage of each Runge-Kutta step. The later stages use a polynomial of this
+degree (1 to 6) through the values of the last steps. This removes most of
+the demag work, on one GPU too. A change of a variable or a parameter
+between steps (by the script, <code class="docutils literal notranslate"><span class="pre">relax</span></code> or <code class="docutils literal notranslate"><span class="pre">minimize</span></code>) starts the history
+again. Steps with a temperature always use the exact demag, because the
+thermal field is random. Each value in the history is a copy of the demag
+field (12 bytes a cell in single precision).</p></li>
+</ul>
+</section>
+</section>
+<section id="launch">
+<h2>Launch<a class="headerlink" href="#launch" title="Link to this heading">#</a></h2>
+<p>Make the world with <code class="docutils literal notranslate"><span class="pre">distributed=True</span></code> and start the script with <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">world</span> <span class="o">=</span> <span class="n">World</span><span class="p">(</span><span class="n">cellsize</span><span class="p">,</span> <span class="n">distributed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>mpirun<span class="w"> </span>-np<span class="w"> </span><span class="m">4</span><span class="w"> </span>python<span class="w"> </span>script.py
+</pre></div>
+</div>
+<p>Every process runs the same script. Each process uses the GPU with the number
+(rank on its node) modulo (number of GPUs it can see), so start one process per
+GPU. Make the distributed world before any other world. If you set
+<code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> to one GPU per process, each process uses that GPU.
+For runs on a multi-GPU node (CUDA-aware MPI, benchmark), see
+<code class="docutils literal notranslate"><span class="pre">prototypes/distdemag/README.md</span></code>. On one process (no
+<code class="docutils literal notranslate"><span class="pre">mpirun</span></code>), <code class="docutils literal notranslate"><span class="pre">distributed=True</span></code> gives the normal world, so the same script
+runs on one GPU too.</p>
+</section>
+<section id="how-the-work-is-split">
+<h2>How the work is split<a class="headerlink" href="#how-the-work-is-split" title="Link to this heading">#</a></h2>
+<p>The magnet is split along y: each process holds a band of rows, and copies 2
+rows from each neighbour after each change of the magnetization. The demag field
+uses a distributed FFT. Python always sees the whole magnet: grids, arrays that
+you set and arrays that you get have the global shape.</p>
+</section>
+<section id="collective-calls">
+<h2>Collective calls<a class="headerlink" href="#collective-calls" title="Link to this heading">#</a></h2>
+<p>All processes must make the same mumax⁺ calls in the same order. This includes
+the calls that only read: <code class="docutils literal notranslate"><span class="pre">eval()</span></code>, <code class="docutils literal notranslate"><span class="pre">get()</span></code>, <code class="docutils literal notranslate"><span class="pre">average()</span></code>, energies,
+<code class="docutils literal notranslate"><span class="pre">save_ovf()</span></code> and the time solver. If one process skips a call, the others wait
+for ever. Guard only plain Python work, such as <code class="docutils literal notranslate"><span class="pre">print</span></code> or your own files,
+with <code class="docutils literal notranslate"><span class="pre">mumaxplus.mpi_rank()</span> <span class="pre">==</span> <span class="pre">0</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">m</span> <span class="o">=</span> <span class="n">magnet</span><span class="o">.</span><span class="n">magnetization</span><span class="o">.</span><span class="n">average</span><span class="p">()</span>   <span class="c1"># on all processes</span>
+<span class="k">if</span> <span class="n">mpi_rank</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>An error that the script does not catch stops all processes. If the script
+catches an error that only some processes raise, the other processes can wait for
+ever. An error in <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> always stops all processes.</p>
+</section>
+<section id="output">
+<h2>Output<a class="headerlink" href="#output" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">save_ovf(name)</span></code> writes one OVF 2.0 binary file. All processes write their own
+rows into this file at the same time (MPI-IO), so no process needs memory for the
+whole magnet. The file is the same, byte for byte, as the file from a run on one
+process. Call it on all processes, with the same name:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">magnet</span><span class="o">.</span><span class="n">magnetization</span><span class="o">.</span><span class="n">save_ovf</span><span class="p">(</span><span class="s2">&quot;m000001.ovf&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">eval()</span></code> and <code class="docutils literal notranslate"><span class="pre">get()</span></code> give the whole array on every process. That needs host
+memory for the whole array on every process. With <code class="docutils literal notranslate"><span class="pre">rank0_only=True</span></code> only
+process 0 gets the array, and the others get <code class="docutils literal notranslate"><span class="pre">None</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">m</span> <span class="o">=</span> <span class="n">magnet</span><span class="o">.</span><span class="n">magnetization</span><span class="o">.</span><span class="n">eval</span><span class="p">(</span><span class="n">rank0_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">mpi_rank</span><span class="p">()</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;m.npy&quot;</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>For large grids, use <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code>.</p>
+</section>
+<section id="supported-and-refused">
+<h2>Supported and refused<a class="headerlink" href="#supported-and-refused" title="Link to this heading">#</a></h2>
+<p>Supported: one <code class="docutils literal notranslate"><span class="pre">Ferromagnet</span></code> with exchange (also with regions and inter-region
+exchange), demag, uniaxial anisotropy, DMI, external fields (also time terms
+with a mask), magnetoelastic coupling with rigid strain or with
+elastodynamics (also boundary tractions), and periodic boundaries. The results are equal
+to a run on one process, or equal up to rounding where sums are added in a
+different order (averages, energies, demag).</p>
+<p>Refused with an error: other magnet types, a second magnet, a stray field on
+another grid, the Poisson solver
+(conductivity), MFM, a moving window, <code class="docutils literal notranslate"><span class="pre">center_domain_wall</span></code>, the demag kernel
+array, and a change of the periodic boundaries after a magnet exists. Give the
+periodic boundaries when you make the world.</p>
+</section>
+<section id="limits">
+<h2>Limits<a class="headerlink" href="#limits" title="Link to this heading">#</a></h2>
+<ul class="simple">
+<li><p>Each process must own 2 rows (y) of the magnet or more.</p></li>
+<li><p>Without NCCL or CUDA-aware MPI, the halo rows and the demag data go through
+host memory. This is the case with the Open MPI of the pip wheels, unless
+NCCL is installed. With a CUDA-aware Open MPI and UCX, set
+<code class="docutils literal notranslate"><span class="pre">OMPI_MCA_pml=ucx</span></code> so that they go from GPU to GPU.</p></li>
+<li><p>NCCL needs one GPU per process.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> needs a file system that all processes share, and the
+directory of the file must exist.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> writes little-endian data; the processes must run on
+little-endian machines (x86-64 and ARM are).</p></li>
+<li><p>Spin-transfer torque, cubic anisotropy and temperature are tested against
+a run on one process (temperature by its statistics). Other features are
+not refused, but are not tested that way yet.</p></li>
+<li><p>The OVF file is float32 (Binary 4), also in a double precision build.</p></li>
+</ul>
+</section>
+<section id="example">
+<h2>Example<a class="headerlink" href="#example" title="Link to this heading">#</a></h2>
+<p><code class="file docutils literal notranslate"><span class="pre">examples/distributed_spinwaves.py</span></code> runs spin waves in a thin film with
+exchange, demag and anisotropy, a pulse in a strip and absorbing edges. It runs
+on one process or on N, and writes OVF snapshots with <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code>.</p>
+</section>
+<section id="parameter-sweeps">
+<h2>Parameter sweeps<a class="headerlink" href="#parameter-sweeps" title="Link to this heading">#</a></h2>
+<p>One <code class="docutils literal notranslate"><span class="pre">mpirun</span></code> can run several simulations at the same time, for example the
+same magnet with different parameters. <code class="docutils literal notranslate"><span class="pre">mpi_split(n)</span></code> divides the processes
+into <code class="docutils literal notranslate"><span class="pre">n</span></code> groups of equal size, and returns the group of this process (0 to
+<code class="docutils literal notranslate"><span class="pre">n</span> <span class="pre">-</span> <span class="pre">1</span></code>). Each group is one simulation. All processes must call it once, with
+the same <code class="docutils literal notranslate"><span class="pre">n</span></code>, before they make any world:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mumaxplus</span><span class="w"> </span><span class="kn">import</span> <span class="n">World</span><span class="p">,</span> <span class="n">mpi_split</span>
+
+<span class="n">group</span> <span class="o">=</span> <span class="n">mpi_split</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="n">ku1</span> <span class="o">=</span> <span class="p">[</span><span class="mf">1e5</span><span class="p">,</span> <span class="mf">2e5</span><span class="p">,</span> <span class="mf">4e5</span><span class="p">,</span> <span class="mf">8e5</span><span class="p">][</span><span class="n">group</span><span class="p">]</span>
+<span class="n">world</span> <span class="o">=</span> <span class="n">World</span><span class="p">(</span><span class="n">cellsize</span><span class="p">,</span> <span class="n">distributed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>mpirun<span class="w"> </span>-np<span class="w"> </span><span class="m">8</span><span class="w"> </span>python<span class="w"> </span>sweep.py<span class="w">   </span><span class="c1"># 4 simulations on 2 processes each</span>
+</pre></div>
+</div>
+<p>Rules:</p>
+<ul class="simple">
+<li><p>The number of processes must be a multiple of <code class="docutils literal notranslate"><span class="pre">n</span></code>. Consecutive ranks form a
+group: ranks 0 and 1 are group 0, ranks 2 and 3 are group 1, and so on.</p></li>
+<li><p>After the split, <code class="docutils literal notranslate"><span class="pre">mpi_rank()</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi_size()</span></code> give the rank and the size
+in the group. The collective calls are collective in the group only. Before
+the split, <code class="docutils literal notranslate"><span class="pre">mpi_size()</span></code> is 1, because MPI is not started yet: take the
+number of processes from the launcher (for example <code class="docutils literal notranslate"><span class="pre">OMPI_COMM_WORLD_SIZE</span></code>)
+if the script needs it to choose <code class="docutils literal notranslate"><span class="pre">n</span></code>.</p></li>
+<li><p>Each process keeps the GPU of its rank on the node, as without groups. Start
+one process per GPU.</p></li>
+<li><p>Each group writes its own files: put the group in the file names, for example
+<code class="docutils literal notranslate"><span class="pre">save_ovf(f&quot;m_group{group}.ovf&quot;)</span></code>. If two groups use the same name, they
+write the same file.</p></li>
+<li><p>A group of one process gives a normal world on one GPU.</p></li>
+<li><p>An error that a script does not catch stops all groups.</p></li>
+<li><p>The thermal noise depends on the rank in the group. Groups that set the same
+<code class="docutils literal notranslate"><span class="pre">thermal_seed</span></code> get the same noise. Give each group its own seed if needed.</p></li>
+</ul>
+<p><code class="file docutils literal notranslate"><span class="pre">examples/distributed_sweep.py</span></code> is a short example.</p>
+</section>
+<section id="speed-up-and-clusters">
+<h2>Speed-up and clusters<a class="headerlink" href="#speed-up-and-clusters" title="Link to this heading">#</a></h2>
+<p><code class="file docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code> runs the same grid on 1, 2, 4 and 8
+GPUs and prints the time per step, the speed-up and the efficiency:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pixi</span> <span class="n">run</span> <span class="o">-</span><span class="n">e</span> <span class="n">mpi</span> <span class="n">python</span> <span class="n">examples</span><span class="o">/</span><span class="n">distributed_scaling</span><span class="o">.</span><span class="n">py</span> <span class="o">--</span><span class="n">np</span> <span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">8</span>
+</pre></div>
+</div>
+<p>The grid must be large (the default is 4096 x 4096 x 16): a small grid does
+not speed up, because the data exchange then costs more than the computation.
+The best layout is one node with all its GPUs, connected by NVLink.</p>
+<p>GPU memory: a magnet with exchange, demag, anisotropy, magnetoelastic coupling
+with elastodynamics, a geometry, regions and the RK45 solver needs about 750
+bytes per cell in single precision and 1500 bytes in double precision, divided
+over the processes, plus about 0.4 GB per process. A grid of 4096 x 4096 x 16
+cells (268 million) then needs about 190 GB in single and 400 GB in double
+precision: for example 3 GPUs with 80 GB in single, or 6 in double. With fewer
+terms (only exchange and demag) it is about 540 bytes per cell in single
+precision. These values are measured on smaller grids and scaled up.</p>
+<ul class="simple">
+<li><p>Slurm: <code class="file docutils literal notranslate"><span class="pre">examples/distributed_scaling.slurm</span></code> (one node, 8 GPUs).</p></li>
+<li><p>Run:ai and other Kubernetes clusters: <code class="file docutils literal notranslate"><span class="pre">examples/runai.md</span></code>, with a
+build on a shared volume or the container image of the <code class="file docutils literal notranslate"><span class="pre">Dockerfile</span></code>.</p></li>
+</ul>
+</section>
+</section>
+
+
+                </article>
+              
+
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="install.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Installation</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="api.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">API</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item"><div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> Contents
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#options-for-more-speed">Options for more speed</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#launch">Launch</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-work-is-split">How the work is split</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#collective-calls">Collective calls</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#output">Output</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#supported-and-refused">Supported and refused</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#example">Example</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#parameter-sweeps">Parameter sweeps</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#speed-up-and-clusters">Speed-up and clusters</a></li>
+</ul>
+  </nav></div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+<div class="bd-footer-content__inner container">
+  
+  <div class="footer-item">
+    
+<p class="component-author">
+By the DyNaMat group, Ghent University, Belgium. Fork pages by dirkpetersen.
+</p>
+
+  </div>
+  
+  <div class="footer-item">
+    
+
+  </div>
+  
+  <div class="footer-item">
+    <p class="last-updated">
+  Last updated on 2026-12-19, v1.2.2.
+  <br/>
+</p>
+  </div>
+  
+  <div class="footer-item">
+    
+  </div>
+  
+</div>
+          </footer>
+        
+
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
+<script defer src="_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+
+  <footer class="bd-footer">
+  </footer>
+  </body>
+</html>
