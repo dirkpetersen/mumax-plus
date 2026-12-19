@@ -4,6 +4,7 @@ add_library(core STATIC
     datatypes.hpp 
     dist.cpp
     dist.hpp
+    distnccl.cpp
     dynamicequation.hpp
     dynamicequation.cpp
     dynamic_parameter.hpp
@@ -53,5 +54,5 @@ if (MUMAX_MPI)
     # include dirs and libraries only: the MPI::MPI_CXX target adds compile
     # options such as -pthread that nvcc rejects
     target_include_directories(core PUBLIC ${MPI_CXX_INCLUDE_DIRS})
-    target_link_libraries(core PUBLIC ${MPI_CXX_LIBRARIES})
+    target_link_libraries(core PUBLIC ${MPI_CXX_LIBRARIES} ${CMAKE_DL_LIBS})
 endif()

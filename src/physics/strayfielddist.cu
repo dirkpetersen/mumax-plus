@@ -37,11 +37,13 @@ Field StrayFieldDistExecutor::exec() const {
 
 #else
 
+#include <cuda_bf16.h>
 #include <cufft.h>
 #include <mpi.h>
 
 #include <algorithm>
 #include <climits>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
@@ -64,13 +66,11 @@ const cufftType R2C = CUFFT_R2C, C2R = CUFFT_C2R, C2C = CUFFT_C2C;
 const auto execR2C = cufftExecR2C;
 const auto execC2R = cufftExecC2R;
 const auto execC2C = cufftExecC2C;
-#define MPI_REAL_T MPI_FLOAT
 #else
 const cufftType R2C = CUFFT_D2Z, C2R = CUFFT_Z2D, C2C = CUFFT_Z2Z;
 const auto execR2C = cufftExecD2Z;
 const auto execC2R = cufftExecZ2D;
 const auto execC2C = cufftExecZ2Z;
-#define MPI_REAL_T MPI_DOUBLE
 #endif
 
 void checkCufft(cufftResult result) {
@@ -173,6 +173,52 @@ __global__ void k_applyKernel(complex* hm, const complex* k, long n, int nk) {
   }
 }
 
+// Halved precision for the all-to-all (MUMAXPLUS_HALF_TRANSFER=1): bfloat16 in
+// a single precision build (the range of float, so no scaling), else float.
+#if FP_PRECISION == SINGLE
+using lowp = __nv_bfloat162;
+__device__ lowp toLow(complex v) {
+  return __floats2bfloat162_rn(v.x, v.y);
+}
+__device__ complex fromLow(lowp v) {
+  float2 f = __bfloat1622float2(v);
+  return {f.x, f.y};
+}
+#else
+using lowp = float2;
+__device__ lowp toLow(complex v) {
+  return make_float2(static_cast<float>(v.x), static_cast<float>(v.y));
+}
+__device__ complex fromLow(lowp v) {
+  return {v.x, v.y};
+}
+#endif
+
+__global__ void k_toLow(lowp* out, const complex* in, long n) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i < n)
+    out[i] = toLow(in[i]);
+}
+
+__global__ void k_fromLow(complex* out, const lowp* in, long n) {
+  long i = blockIdx.x * static_cast<long>(blockDim.x) + threadIdx.x;
+  if (i < n)
+    out[i] = fromLow(in[i]);
+}
+
+bool halfTransfer() {
+  static const bool on = [] {
+    const char* env = std::getenv("MUMAXPLUS_HALF_TRANSFER");
+    if (!env || std::string(env) == "0")
+      return false;
+    if (std::string(env) != "1")
+      throw std::runtime_error("MUMAXPLUS_HALF_TRANSFER should be 0 or 1, not '" +
+                               std::string(env) + "'");
+    return true;
+  }();
+  return on;
+}
+
 std::vector<int> rowCounts(int n, int P) {
   std::vector<int> count(P);
   for (int r = 0; r < P; r++)
@@ -236,17 +282,25 @@ class DistFFT {
       checkCufft(cufftSetStream(planY, getCudaStream()));
     }
     checkCudaError(cudaEventCreateWithFlags(&ready, cudaEventDisableTiming));
+    checkCudaError(cudaEventCreateWithFlags(&done, cudaEventDisableTiming));
     c1 = GpuBuffer<complex>(static_cast<size_t>(stage1));
-    if (!distCudaAware()) {  // CUDA-aware MPI sends GPU buffers directly
-      long maxBuf = std::max(stage1, slab);
+    nccl = distNccl();
+    long maxBuf = std::max(stage1, slab);
+    if (!nccl && !distCudaAware()) {  // else GPU buffers are sent directly
       hostSend.resize(maxBuf);
       hostRecv.resize(maxBuf);
+    }
+    half = halfTransfer() && P > 1;
+    if (half) {
+      lowSend = GpuBuffer<lowp>(static_cast<size_t>(maxBuf));
+      lowRecv = GpuBuffer<lowp>(static_cast<size_t>(maxBuf));
     }
   }
 
   ~DistFFT() {
     // the last host to GPU copy can still read hostRecv
     cudaStreamSynchronize(getCudaStream());
+    distNcclSync();
     // the same conditions as at creation: a plan handle of 0 can be valid
     if (nyl > 0)
       cufftDestroy(plan1F);
@@ -255,6 +309,7 @@ class DistFFT {
     if (hasPlanY())
       cufftDestroy(planY);
     cudaEventDestroy(ready);
+    cudaEventDestroy(done);
   }
 
   DistFFT(const DistFFT&) = delete;
@@ -378,55 +433,109 @@ class DistFFT {
                  const std::vector<long>& rc,
                  const std::vector<long>& rd,
                  const std::function<void()>& overlap) {
-    std::vector<int> isc, isd, irc, ird;
-    for (int r = 0; r < P; r++) {
-      for (long v : {sc[r], sd[r], rc[r], rd[r]})
-        if (2 * v > INT_MAX)  // shortcut: int MPI counts, use MPI_Alltoallv_c above
-          throw std::runtime_error(  // 2^30 complex values per rank pair
-              "distributed demag: too many values for one MPI message");
-      isc.push_back(2 * sc[r]);
-      isd.push_back(2 * sd[r]);
-      irc.push_back(2 * rc[r]);
-      ird.push_back(2 * rd[r]);
-    }
-    isc[rank] = irc[rank] = 0;
     cudaStream_t stream = getCudaStream();
-    if (sc[rank] > 0)
+    if (sc[rank] > 0)  // in full precision
       checkCudaError(cudaMemcpyAsync(dRecv + rd[rank], dSend + sd[rank],
                                      sc[rank] * sizeof(complex),
                                      cudaMemcpyDeviceToDevice, stream));
+    // the blocks of the other ranks go from sBase to rBase, esz bytes a value
+    const char* sBase = reinterpret_cast<const char*>(dSend);
+    char* rBase = reinterpret_cast<char*>(dRecv);
+    size_t esz = sizeof(complex);
+    if (half) {
+      if (nSend > 0)
+        cudaLaunch(static_cast<int>(nSend), k_toLow, lowSend.get(), dSend, nSend);
+      sBase = reinterpret_cast<const char*>(lowSend.get());
+      rBase = reinterpret_cast<char*>(lowRecv.get());
+      esz = sizeof(lowp);
+    }
+    auto fromLowRecv = [&] {  // on the stream, after the values arrived
+      if (!half)
+        return;
+      long own = rd[rank], end = own + rc[rank];
+      if (own > 0)
+        cudaLaunch(static_cast<int>(own), k_fromLow, dRecv,
+                   static_cast<const lowp*>(lowRecv.get()), own);
+      if (nRecv > end)
+        cudaLaunch(static_cast<int>(nRecv - end), k_fromLow, dRecv + end,
+                   static_cast<const lowp*>(lowRecv.get() + end), nRecv - end);
+    };
+    if (nccl) {
+      // NCCL runs on its own stream after the work queued so far, so the GPU
+      // does the overlap work and the transfers at the same time
+      std::vector<DistMessage> m;
+      for (int r = 0; r < P; r++)
+        if (r != rank)
+          m.push_back({false, rBase + rd[r] * esz, rc[r] * esz, r});
+      for (int r = 0; r < P; r++)
+        if (r != rank)
+          m.push_back({true, const_cast<char*>(sBase + sd[r] * esz), sc[r] * esz, r});
+      double t0 = distTiming() ? MPI_Wtime() : 0;
+      distNcclPost(m, done);
+      overlap();
+      if (distTiming()) {  // the transfer time, or more if the overlap is longer
+        checkCudaError(cudaEventSynchronize(done));
+        distTimers().alltoall += MPI_Wtime() - t0;
+      }
+      distNcclWait(done);  // work queued after this sees the received values
+      fromLowRecv();
+      return;
+    }
+    std::vector<int> isc, isd, irc, ird;
+    for (int r = 0; r < P; r++) {
+      for (long v : {sc[r], sd[r], rc[r], rd[r]})
+        if (v > INT_MAX)  // shortcut: int MPI counts, use MPI_Alltoallv_c above
+          throw std::runtime_error(  // 2^31 complex values per rank pair
+              "distributed demag: too many values for one MPI message");
+      isc.push_back(static_cast<int>(sc[r]));
+      isd.push_back(static_cast<int>(sd[r]));
+      irc.push_back(static_cast<int>(rc[r]));
+      ird.push_back(static_cast<int>(rd[r]));
+    }
+    isc[rank] = irc[rank] = 0;
     bool host = !distCudaAware();
+    char* hSend = reinterpret_cast<char*>(hostSend.data());
+    char* hRecv = reinterpret_cast<char*>(hostRecv.data());
     // the blocks of the other ranks, which lie before and after the own block
-    auto copy = [&](complex* dst, const complex* src, long own, long count, long n,
+    auto copy = [&](char* dst, const char* src, long own, long count, long n,
                     cudaMemcpyKind kind) {
       if (own > 0)
-        checkCudaError(
-            cudaMemcpyAsync(dst, src, own * sizeof(complex), kind, stream));
+        checkCudaError(cudaMemcpyAsync(dst, src, own * esz, kind, stream));
       long end = own + count;
       if (n > end)
-        checkCudaError(cudaMemcpyAsync(dst + end, src + end,
-                                       (n - end) * sizeof(complex), kind, stream));
+        checkCudaError(cudaMemcpyAsync(dst + end * esz, src + end * esz,
+                                       (n - end) * esz, kind, stream));
     };
     if (host)
-      copy(hostSend.data(), dSend, sd[rank], sc[rank], nSend, cudaMemcpyDeviceToHost);
+      copy(hSend, sBase, sd[rank], sc[rank], nSend, cudaMemcpyDeviceToHost);
     checkCudaError(cudaEventRecord(ready, stream));
     overlap();
     checkCudaError(cudaEventSynchronize(ready));
+    MPI_Datatype value;  // one complex value, or one value in halved precision
+    checkMpi(MPI_Type_contiguous(static_cast<int>(esz), MPI_BYTE, &value));
+    checkMpi(MPI_Type_commit(&value));
     // MPI time only: a DistTimer waits for the GPU, which ends the overlap
     double t0 = distTiming() ? MPI_Wtime() : 0;
-    checkMpi(MPI_Alltoallv(host ? hostSend.data() : dSend, isc.data(), isd.data(),
-                           MPI_REAL_T, host ? hostRecv.data() : dRecv, irc.data(),
-                           ird.data(), MPI_REAL_T, distComm()));
+    int code = MPI_Alltoallv(host ? hSend : sBase, isc.data(), isd.data(), value,
+                             host ? hRecv : rBase, irc.data(), ird.data(), value,
+                             distComm());
+    MPI_Type_free(&value);
+    checkMpi(code);
     if (distTiming())
       distTimers().alltoall += MPI_Wtime() - t0;
     // hostRecv is free again at the next event: the copy is before it
     if (host)
-      copy(dRecv, hostRecv.data(), rd[rank], rc[rank], nRecv, cudaMemcpyHostToDevice);
+      copy(rBase, hRecv, rd[rank], rc[rank], nRecv, cudaMemcpyHostToDevice);
+    fromLowRecv();
   }
 
   cufftHandle plan1F = 0, plan1B = 0, planY = 0;
   cudaEvent_t ready;  // the send data of an all-to-all is on the GPU or host
+  cudaEvent_t done;   // NCCL: the all-to-all is done
+  bool nccl = false;
+  bool half = false;  // send the values in halved precision
   GpuBuffer<complex> c1;
+  GpuBuffer<lowp> lowSend, lowRecv;
   PinnedVector<complex> hostSend, hostRecv;  // page-locked: faster copies
 };
 

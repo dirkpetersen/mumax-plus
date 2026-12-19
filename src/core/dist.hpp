@@ -6,12 +6,14 @@
 // Without MUMAX_MPI (the default build) there is one rank and no MPI call.
 
 #ifdef MUMAX_MPI
+#include <cuda_runtime.h>
 #include <mpi.h>
 #endif
 
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "datatypes.hpp"
 #include "grid.hpp"
@@ -34,6 +36,27 @@ int distSize();  // processes in the group of this process
 int distSplit(int groups);
 #ifdef MUMAX_MPI
 MPI_Comm distComm();  // the processes of one simulation (MPI_COMM_WORLD if not split)
+
+/** True if NCCL carries the GPU data of the halo exchange and the demag
+ *  all-to-all: over NVLink and NVSwitch in a node, InfiniBand between nodes.
+ *  Needs libnccl.so.2 and one GPU per rank. MUMAXPLUS_COMM=mpi turns it off,
+ *  MUMAXPLUS_COMM=nccl makes it required. Collective at the first call. */
+bool distNccl();
+/** One message of distNcclPost: GPU memory, to or from a rank of distComm(). */
+struct DistMessage {
+  bool send;
+  void* data;
+  size_t bytes;
+  int peer;
+};
+/** Posts the messages on the NCCL stream after the work queued so far on the
+ *  stream of mumax+, then records `done`. Every rank must post matching
+ *  messages in the same order. */
+void distNcclPost(const std::vector<DistMessage>& messages, cudaEvent_t done);
+/** Work queued after this on the stream of mumax+ waits for `done`. */
+void distNcclWait(cudaEvent_t done);
+/** Waits on the host for all posted messages (for destructors: no throw). */
+void distNcclSync();
 #endif
 /** Stop all ranks, so that an error on one rank does not hang the others. */
 void distAbort(int code);

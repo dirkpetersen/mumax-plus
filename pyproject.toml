@@ -47,6 +47,8 @@ classifiers = [
 [project.optional-dependencies]
 all = ["mumaxplus[3D]"]
 3D = ["pyvista[all,trame]", "trimesh", "networkx", "rtree"]
+# multi-GPU runs: NVLink, NVSwitch and InfiniBand instead of MPI for the GPU data
+nccl = ["nvidia-nccl-cu12; sys_platform == 'linux'"]
 
 [dependency-groups] # Installable via "pip install --group dev"
 docs = ["sphinx", "sphinxcontrib-video", "sphinx-copybutton", "sphinx-design", "sphinx-book-theme"]

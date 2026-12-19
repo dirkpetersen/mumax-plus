@@ -108,6 +108,19 @@ def test_demag_split_equals_single(case, nproc, tmp_path):
 
 
 @needs_mpirun
+@pytest.mark.parametrize("case", ["demag", "demag_pbc", "evolve_demag"])
+def test_demag_half_transfer(case, tmp_path):
+    # the all-to-all in halved precision: bfloat16 rounding (2^-9) in a single
+    # precision build, float rounding in a double precision build
+    split = run_split(case, 3, tmp_path, {"MUMAXPLUS_HALF_TRANSFER": "1"})
+    single = dist_case.run(case, False)
+    tol = 1e-2 if _cpp.FP_PRECISION == 1 else 1e-5  # 1: single precision
+    for key, wanted in single.items():
+        error = np.max(np.abs(split[key] - wanted)) / np.max(np.abs(wanted))
+        assert error < tol, (key, error)
+
+
+@needs_mpirun
 @pytest.mark.parametrize("case", ["more_terms", "demag_thin", "elastic_evolve"])
 def test_eight_ranks(case, tmp_path):
     # 8 processes, as on one node with 8 GPUs; the processes share the GPU here

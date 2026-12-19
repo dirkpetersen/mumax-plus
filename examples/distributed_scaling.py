@@ -10,8 +10,8 @@ MPI (the pip wheels, or ``pixi run -e mpi build``) and one GPU per process.
     sbatch distributed_scaling.slurm                           # under Slurm
 
 The speed-up is near N on N GPUs when each GPU has a large part of the grid
-(millions of cells) and the GPUs exchange data quickly (NVLink, CUDA-aware
-MPI). Small grids, or GPUs that share PCIe or that talk over the network,
+(millions of cells) and the GPUs exchange data quickly (NCCL over NVLink,
+or CUDA-aware MPI). Small grids, or GPUs that share PCIe or that talk over the network,
 give less. A grid that does not fit on one GPU starts at the smallest count
 that fits: the speed-up is then relative to that count.
 """
@@ -47,8 +47,10 @@ def run(grid, steps):
     solver.steps(steps)
     magnet.magnetization.average()
     per_step = (time.perf_counter() - start) / steps
+    nccl = _cpp.mpi_nccl()
     if _cpp.mpi_rank() == 0:
-        print("RESULT " + json.dumps({"step": per_step, "cuda_aware": _cpp.mpi_cuda_aware()}))
+        comm = "nccl" if nccl else "cuda-aware mpi" if _cpp.mpi_cuda_aware() else "host mpi"
+        print("RESULT " + json.dumps({"step": per_step, "comm": comm}))
 
 
 def main():
@@ -80,7 +82,9 @@ def main():
         if base is None:
             base = (n, r["step"])
         speedup = base[1] / r["step"] * base[0]  # relative to one GPU, or to the first count
-        note = "" if r["cuda_aware"] or n == 1 else "MPI is not CUDA-aware: data goes through the host"
+        note = "" if n == 1 else r["comm"]
+        if note == "host mpi":
+            note += ": data goes through the host (pip install nvidia-nccl-cu12)"
         print(f"{n:>5} {1e3 * r['step']:10.2f} {speedup:9.2f} {speedup / n:10.0%}  {note}", flush=True)
 
 

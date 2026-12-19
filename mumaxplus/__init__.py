@@ -52,13 +52,18 @@ if not FP_PRECISION:
 
 # Release wheels for Linux do not bundle cuFFT and cuRAND. Load them from the
 # nvidia-*-cu12 pip packages if these are installed, else the system CUDA is used.
+# NCCL (optional, mumaxplus[nccl]) moves the data of distributed runs over NVLink.
 try:
     import ctypes as _ctypes
     import glob as _glob
 
     import nvidia as _nvidia
 
-    for _lib in ("cufft/lib/libcufft.so.*", "curand/lib/libcurand.so.*"):
+    for _lib in (
+        "cufft/lib/libcufft.so.*",
+        "curand/lib/libcurand.so.*",
+        "nccl/lib/libnccl.so.*",
+    ):
         for _path in _nvidia.__path__:
             for _file in _glob.glob(_os.path.join(_path, _lib)):
                 _ctypes.CDLL(_file, mode=_ctypes.RTLD_GLOBAL)

@@ -19,6 +19,14 @@ PYBIND11_MODULE(MUMAX_MODULE_NAME, m) {
       [] { return std::make_pair(memoryPool.allocated(), memoryPool.peak()); },
       "bytes of GPU memory that the memory pool holds now, and the peak");
   m.def("mpi_cuda_aware", &distCudaAware, "true if MPI sends GPU memory directly");
+#ifdef MUMAX_MPI
+  m.def(
+      "mpi_nccl", [] { return distSize() > 1 && distNccl(); },
+      "true if NCCL moves the GPU data of a distributed run (NVLink, NVSwitch, "
+      "InfiniBand); collective the first time");
+#else
+  m.def("mpi_nccl", [] { return false; }, "true if NCCL moves the GPU data");
+#endif
   m.def(
       "dist_timers",
       [](bool reset) {

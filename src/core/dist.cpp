@@ -294,6 +294,8 @@ struct HaloExchange::Impl {
   int lo = 0, owned = 0, up = MPI_PROC_NULL, down = MPI_PROC_NULL;
   size_t block = 0;  // HALO rows of all z layers of one component
   bool aware = false;
+  bool nccl = false;            // NCCL moves the rows, on its own stream
+  cudaEvent_t done = nullptr;   // NCCL: the rows have arrived
   // [send up, send down, receive from down, receive from up], each block * ncomp
   PinnedVector<real> host;  // page-locked: faster copies
   GpuBuffer<real> gpu;
@@ -328,7 +330,9 @@ HaloExchange::HaloExchange() : impl_(std::make_unique<Impl>()) {}
 
 HaloExchange::~HaloExchange() {
   // no checks: this can run at exit, after MPI or CUDA are shut down
-  if (impl_->f) {
+  if (impl_->f && impl_->nccl) {
+    distNcclSync();
+  } else if (impl_->f) {
     int finalized;
     MPI_Finalized(&finalized);
     if (!finalized)
@@ -336,6 +340,8 @@ HaloExchange::~HaloExchange() {
   }
   if (impl_->unpacking)  // the buffers are freed next
     cudaStreamSynchronize(getCudaStream());
+  if (impl_->done)
+    cudaEventDestroy(impl_->done);
 }
 
 bool HaloExchange::active() const {
@@ -368,8 +374,10 @@ void HaloExchange::start(const Field& f) {
   d.down = d.lo > 0 ? (r - 1 + P) % P : MPI_PROC_NULL;
   d.block = static_cast<size_t>(d.n.x) * HALO * d.n.z;
   size_t size = d.block * f.ncomp();
-  // CUDA-aware MPI sends the rows from GPU buffers, else they go through the host
-  d.aware = distCudaAware();
+  // NCCL and CUDA-aware MPI send the rows from GPU buffers, else they go
+  // through the host
+  d.nccl = distNccl();
+  d.aware = d.nccl || distCudaAware();
   if (d.aware) {
     if (d.gpu.size() < 4 * size)
       d.gpu.allocate(4 * size);
@@ -385,6 +393,29 @@ void HaloExchange::start(const Field& f) {
     d.copy(d.lo + d.owned - HALO, d.buf[0], true);
   if (d.down != MPI_PROC_NULL)
     d.copy(d.lo, d.buf[1], true);
+  if (d.nccl) {
+    // no wait on the host: NCCL starts after the copies above. The unpack of
+    // the last exchange is before them on the stream, so the receive buffers
+    // are free.
+    if (!d.done)
+      checkCudaError(cudaEventCreateWithFlags(&d.done, cudaEventDisableTiming));
+    size_t bytes = size * sizeof(real);
+    std::vector<DistMessage> m;
+    // the order of the sends and receives matters when up and down are the
+    // same rank (two ranks, periodic in y): NCCL pairs them in order
+    if (d.down != MPI_PROC_NULL)
+      m.push_back({false, d.buf[2], bytes, d.down});
+    if (d.up != MPI_PROC_NULL)
+      m.push_back({false, d.buf[3], bytes, d.up});
+    if (d.up != MPI_PROC_NULL)
+      m.push_back({true, d.buf[0], bytes, d.up});
+    if (d.down != MPI_PROC_NULL)
+      m.push_back({true, d.buf[1], bytes, d.down});
+    distNcclPost(m, d.done);
+    d.unpacking = false;
+    reset.posted = true;
+    return;
+  }
   // MPI must see the packed rows, and the unpack of the last exchange must be done
   checkCudaError(cudaStreamSynchronize(getCudaStream()));
   d.unpacking = false;
@@ -401,7 +432,10 @@ void HaloExchange::finish() {
   if (!d.f)
     return;
   DistTimer timer(distTimers().halo);
-  check(MPI_Waitall(4, d.req, MPI_STATUSES_IGNORE));
+  if (d.nccl)
+    distNcclWait(d.done);
+  else
+    check(MPI_Waitall(4, d.req, MPI_STATUSES_IGNORE));
   // On the stream: later kernels see the halo rows. The next start() and the
   // destructor wait for these copies before the buffers are used again or freed.
   if (d.down != MPI_PROC_NULL)
