@@ -439,7 +439,8 @@ all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
 and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
 also the Open MPI of the wheels, which then only starts the processes.
 Install NCCL in the same environment:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus[nccl]&quot;</span><span class="w">   </span><span class="c1"># or: pip install nvidia-nccl-cu12</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus[nccl]==1.2.2+dp4&quot;</span><span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
+<span class="c1"># or, next to an installed mumax⁺: pip install nvidia-nccl-cu12</span>
 </pre></div>
 </div>
 <p>The pixi environments <code class="docutils literal notranslate"><span class="pre">mpi</span></code> and <code class="docutils literal notranslate"><span class="pre">mpi-cuda12</span></code> include NCCL.</p>

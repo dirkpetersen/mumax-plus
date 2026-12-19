@@ -22,10 +22,9 @@ over NVLink. Use more nodes only for a grid that does not fit on 8 GPUs.
 ## 1. Quickest: the pip wheel
 
 The release wheels include Open MPI and `mpirun`, so any CUDA image with Python
-works and nothing is compiled. This Open MPI is not CUDA-aware: without NCCL the data
-between the GPUs goes through host memory, more than 10 times slower on a DGX. For
-GPU-to-GPU transfers, use a release after 1.2.2+dp3 with
-`pip install "mumaxplus[nccl]"`, or method 2, 3 or 4.
+works and nothing is compiled. The extra `[nccl]` installs NCCL, which sends
+the data GPU to GPU over NVLink and NVSwitch. Without it, the data between the
+GPUs goes through host memory, more than 10 times slower on a DGX.
 
 ```bash
 runai training standard submit mumaxplus-run -p PROJECT -g 8 --large-shm \
@@ -33,7 +32,7 @@ runai training standard submit mumaxplus-run -p PROJECT -g 8 --large-shm \
   --existing-pvc claimname=CLAIM,path=/work --working-dir /work \
   -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
   --command -- bash -c 'apt-get update && apt-get install -y python3-venv &&
-    python3 -m venv /tmp/v && /tmp/v/bin/pip install "mumaxplus==1.2.2+dp3" \
+    python3 -m venv /tmp/v && /tmp/v/bin/pip install "mumaxplus[nccl]==1.2.2+dp4" \
       --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/ &&
     /tmp/v/bin/mpirun -n 8 /tmp/v/bin/python myscript.py'
 ```

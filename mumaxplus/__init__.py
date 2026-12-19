@@ -192,4 +192,4 @@ __all__ = [
     "mpi_size",
     "mpi_split",
 ]
-__version__ = "1.2.2+dp3"
+__version__ = "1.2.2+dp4"

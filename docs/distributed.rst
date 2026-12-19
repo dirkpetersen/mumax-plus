@@ -65,7 +65,8 @@ Install NCCL in the same environment:
 
 .. code-block:: bash
 
-   pip install "mumaxplus[nccl]"   # or: pip install nvidia-nccl-cu12
+   pip install "mumaxplus[nccl]==1.2.2+dp4" --extra-index-url https://dirkpetersen.github.io/mumax-plus/simple/
+   # or, next to an installed mumax⁺: pip install nvidia-nccl-cu12
 
 The pixi environments ``mpi`` and ``mpi-cuda12`` include NCCL.
 
