@@ -365,7 +365,13 @@
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mpi-and-nccl">MPI and NCCL</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-a-run-uses-several-gpus-mpi-and-nccl">How a run uses several GPUs: MPI and NCCL</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-the-gpus-must-exchange-data">Why the GPUs must exchange data</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#who-does-what">Who does what</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#is-mpi-needed-on-one-computer">Is MPI needed on one computer?</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#benchmark-nccl-compared-with-mpi">Benchmark: NCCL compared with MPI</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
@@ -398,24 +404,177 @@
 This makes larger magnets possible than one GPU can hold, and makes large runs
 faster. MPI starts the processes, and NCCL sends the data between the GPUs.
 This feature is new and limited: read the list of what is supported below.</p>
-<section id="mpi-and-nccl">
-<h2>MPI and NCCL<a class="headerlink" href="#mpi-and-nccl" title="Link to this heading">#</a></h2>
-<p>A distributed run always needs MPI. NCCL is optional, but on a node with
-several GPUs you should install it: without it, a run on 2 GPUs can be slower
-than on one GPU (see the table below).</p>
+<section id="how-a-run-uses-several-gpus-mpi-and-nccl">
+<h2>How a run uses several GPUs: MPI and NCCL<a class="headerlink" href="#how-a-run-uses-several-gpus-mpi-and-nccl" title="Link to this heading">#</a></h2>
+<p>This section needs no knowledge of parallel computing.</p>
+<p>In short: <strong>MPI organizes the run, and NCCL moves the large data between the
+GPUs.</strong> The physics is computed on the GPUs only. There is no mode that computes
+on many CPU cores.</p>
+<section id="why-the-gpus-must-exchange-data">
+<h3>Why the GPUs must exchange data<a class="headerlink" href="#why-the-gpus-must-exchange-data" title="Link to this heading">#</a></h3>
+<p>The magnet is cut along y into bands, and each GPU computes one band. A GPU
+cannot compute its band alone, because the effective field in a cell depends on
+other cells:</p>
 <ul class="simple">
-<li><p><strong>MPI</strong> starts the processes (<code class="docutils literal notranslate"><span class="pre">mpirun</span></code>), gives each process its rank and
-its GPU, and lets NCCL connect the processes. It also does the collective
-work on the host: averages and energies, <code class="docutils literal notranslate"><span class="pre">eval()</span></code>, <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> and
-<code class="docutils literal notranslate"><span class="pre">mpi_split</span></code>.</p></li>
-<li><p><strong>NCCL</strong> sends the GPU data in each time step, the halo rows and the demag
-data, from GPU to GPU.</p></li>
+<li><p><strong>Short range (exchange, DMI):</strong> a cell at the edge of a band needs its
+neighbours in the next band. Each GPU therefore keeps a copy of the 2 nearest
+rows of each neighbour band, the <em>halo</em>. The copy is renewed each time the
+magnetization changes. This is little data.</p></li>
+<li><p><strong>Long range (demag):</strong> each cell feels the stray field of all other cells.
+mumax⁺ computes it with a Fourier transform (FFT) over the whole magnet. For
+this, each GPU must send a part of its data to every other GPU, and get the
+result back, each time the demag field is computed. This is a lot of data.</p></li>
 </ul>
-<p>If NCCL cannot be used, MPI sends the GPU data too. This is the case when NCCL
-is not installed, or when several processes share one GPU. It gives the same
-results. It is slow when the data goes through host memory; a CUDA-aware MPI
-can avoid that. A run on one GPU exchanges no data, so its speed is the same
-with MPI and with NCCL.</p>
+<p>For 2048 × 2048 × 8 cells on 2 GPUs in single precision, the halo is about
+0.4 MB. The demag sends about 0.4 GB from each GPU to the other, two times for
+each demag field, and one time step computes several demag fields. So the speed
+of a run on several GPUs depends mostly on how fast the demag data moves.</p>
+</section>
+<section id="who-does-what">
+<h3>Who does what<a class="headerlink" href="#who-does-what" title="Link to this heading">#</a></h3>
+<p>Think of a laboratory with several instruments. MPI is the coordinator: it
+assigns the work, keeps the group together and collects the results. NCCL is the
+fast conveyor between the instruments, which carries the heavy material without
+a detour through the office.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Step of a run</p></th>
+<th class="head"><p>Done by</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Start one copy of the script (a <em>process</em>) for each GPU</p></td>
+<td><p>MPI (<code class="docutils literal notranslate"><span class="pre">mpirun</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Give each process its number, its GPU and its band of the magnet</p></td>
+<td><p>mumax⁺, with the numbers from MPI</p></td>
+</tr>
+<tr class="row-even"><td><p>Connect the GPUs to each other</p></td>
+<td><p>NCCL, after MPI passes on the contact data</p></td>
+</tr>
+<tr class="row-odd"><td><p>Compute the fields and the torque in each band</p></td>
+<td><p>Each GPU</p></td>
+</tr>
+<tr class="row-even"><td><p>Exchange the halo rows</p></td>
+<td><p>NCCL (or MPI)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Exchange the demag data</p></td>
+<td><p>NCCL (or MPI)</p></td>
+</tr>
+<tr class="row-even"><td><p>Agree on one time step: the largest error of all bands</p></td>
+<td><p>MPI (one number)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Averages and energies: add the sums of all bands</p></td>
+<td><p>MPI (a few numbers)</p></td>
+</tr>
+<tr class="row-even"><td><p>Collect the whole magnet for Python (<code class="docutils literal notranslate"><span class="pre">eval()</span></code>, <code class="docutils literal notranslate"><span class="pre">get()</span></code>)</p></td>
+<td><p>MPI</p></td>
+</tr>
+<tr class="row-odd"><td><p>Write one OVF file together (<code class="docutils literal notranslate"><span class="pre">save_ovf</span></code>)</p></td>
+<td><p>MPI</p></td>
+</tr>
+<tr class="row-even"><td><p>Divide the processes into several simulations (<code class="docutils literal notranslate"><span class="pre">mpi_split</span></code>)</p></td>
+<td><p>MPI</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>“NCCL (or MPI)” means: mumax⁺ uses NCCL if it is installed and each process has
+its own GPU. If not, MPI also carries the GPU data. The results are the same up
+to rounding, but the standard MPI of the wheels first copies the data from the
+GPU to the main memory of the computer, then to the other process, and then to
+the other GPU. This detour is slow. A CUDA-aware MPI can avoid it.</p>
+</section>
+<section id="is-mpi-needed-on-one-computer">
+<h3>Is MPI needed on one computer?<a class="headerlink" href="#is-mpi-needed-on-one-computer" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><strong>One GPU: no.</strong> A normal script does not start MPI.</p></li>
+<li><p><strong>Several GPUs in one computer: not for the fast data, but this version needs
+it to organize the run.</strong> NCCL moves all the halo and demag data. In
+principle, another program could start the processes and do the small tasks in
+the table, and then MPI would not be needed. mumax⁺ uses MPI for them because
+MPI does all of them already, and the cost is small. The wheels include MPI,
+so there is nothing more to install.</p></li>
+<li><p><strong>Several computers (nodes): yes, in the same role.</strong> MPI starts the processes
+on all nodes and coordinates them. NCCL is made to move the GPU data between
+nodes too, over a fast network such as InfiniBand. So MPI does not have to
+carry the large data there either; it does so only where NCCL cannot be used.
+mumax⁺ is not tested on several nodes with NCCL yet.</p></li>
+</ul>
+<p>Because MPI already has this role, the same script can run on one GPU, on
+several GPUs of one computer, and on several computers.</p>
+</section>
+<section id="benchmark-nccl-compared-with-mpi">
+<h3>Benchmark: NCCL compared with MPI<a class="headerlink" href="#benchmark-nccl-compared-with-mpi" title="Link to this heading">#</a></h3>
+<p>Measured on a DGX with H200 GPUs (connected by NVSwitch), in single precision,
+with <code class="docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code>. The times are for one time step, so
+less is better. “MPI” is the Open MPI without CUDA support, as in the wheels.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Grid</p></th>
+<th class="head"><p>Data moved by</p></th>
+<th class="head"><p>1 GPU</p></th>
+<th class="head"><p>2 GPUs</p></th>
+<th class="head"><p>2 GPUs compared with 1</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
+<td><p>NCCL</p></td>
+<td><p>155.9 ms</p></td>
+<td><p>90.3 ms</p></td>
+<td><p>1.73 times as fast</p></td>
+</tr>
+<tr class="row-odd"><td><p>2048 × 2048 × 8</p></td>
+<td><p>NCCL, with <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code></p></td>
+<td><p>78.1 ms</p></td>
+<td><p>42.6 ms</p></td>
+<td><p>1.83 times as fast</p></td>
+</tr>
+<tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
+<td><p>MPI</p></td>
+<td><p>156.0 ms</p></td>
+<td><p>1153 ms</p></td>
+<td><p>7.4 times slower</p></td>
+</tr>
+<tr class="row-odd"><td><p>4096 × 4096 × 16</p></td>
+<td><p>NCCL</p></td>
+<td><p>not possible</p></td>
+<td><p>764 ms</p></td>
+<td></td>
+</tr>
+<tr class="row-even"><td><p>4096 × 4096 × 16</p></td>
+<td><p>NCCL, with <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code></p></td>
+<td><p>not possible</p></td>
+<td><p>344 ms</p></td>
+<td></td>
+</tr>
+<tr class="row-odd"><td><p>4096 × 4096 × 16</p></td>
+<td><p>MPI</p></td>
+<td><p>not possible</p></td>
+<td><p>9355 ms</p></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>How to read the table:</p>
+<ul class="simple">
+<li><p>On 1 GPU, MPI and NCCL give the same time, because there is nothing to
+exchange.</p></li>
+<li><p>On 2 GPUs, a step with MPI takes 12 to 13 times as long as with NCCL. With MPI, the GPUs wait for
+data most of the time, and the second GPU makes the run slower.</p></li>
+<li><p>2 GPUs are not fully 2 times as fast, because the exchange costs some time
+also with NCCL.</p></li>
+<li><p>The demag extrapolation computes the demag field less often. This is faster,
+but it is an approximation: see <a class="reference internal" href="#options-for-more-speed">Options for more speed</a>.</p></li>
+<li><p>The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
+size: the demag doubles the grid along x, y and z, and one process can have
+fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more
+GPUs.</p></li>
+</ul>
+<p>Runs on more than 2 of these GPUs are not measured yet.</p>
+</section>
 </section>
 <section id="install">
 <h2>Install<a class="headerlink" href="#install" title="Link to this heading">#</a></h2>
@@ -472,44 +631,7 @@ the demag. <code class="docutils literal notranslate"><span class="pre">MUMAXPLU
 stops the run with an error if NCCL cannot be used. <code class="docutils literal notranslate"><span class="pre">_cpp.mpi_nccl()</span></code> tells
 if a run uses it. <code class="docutils literal notranslate"><span class="pre">examples/distributed_scaling.py</span></code> shows the method in its
 last column.</p>
-<p>Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:</p>
-<div class="pst-scrollable-table-container"><table class="table">
-<thead>
-<tr class="row-odd"><th class="head"><p>Grid</p></th>
-<th class="head"><p>GPUs</p></th>
-<th class="head"><p>NCCL</p></th>
-<th class="head"><p>MPI through the host</p></th>
-<th class="head"><p>NCCL and <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_DEMAG_EXTRAPOLATION=4</span></code></p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
-<td><p>1</p></td>
-<td><p>155.9 ms</p></td>
-<td><p>156.0 ms</p></td>
-<td><p>78.1 ms</p></td>
-</tr>
-<tr class="row-odd"><td><p>2048 × 2048 × 8</p></td>
-<td><p>2</p></td>
-<td><p>90.3 ms</p></td>
-<td><p>1153 ms</p></td>
-<td><p>42.6 ms</p></td>
-</tr>
-<tr class="row-even"><td><p>4096 × 4096 × 16</p></td>
-<td><p>2</p></td>
-<td><p>764 ms</p></td>
-<td><p>9355 ms</p></td>
-<td><p>344 ms</p></td>
-</tr>
-</tbody>
-</table>
-</div>
-<p>On the 2048 × 2048 × 8 grid, 2 GPUs with NCCL are 1.73 times as fast as one
-GPU, and 1.83 times with the extrapolation. Through the host, 2 GPUs are about 7
-times slower than one. Runs on more than 2 of these GPUs are not measured yet.</p>
-<p>The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
-size: the demag doubles the grid along x, y and z, and one process can have
-fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more GPUs.</p>
+<p>For timings, see <a class="reference internal" href="#benchmark-nccl-compared-with-mpi">Benchmark: NCCL compared with MPI</a>.</p>
 </section>
 <section id="options-for-more-speed">
 <h3>Options for more speed<a class="headerlink" href="#options-for-more-speed" title="Link to this heading">#</a></h3>
@@ -744,7 +866,13 @@ build on a shared volume or the container image of the <code class="file docutil
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mpi-and-nccl">MPI and NCCL</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-a-run-uses-several-gpus-mpi-and-nccl">How a run uses several GPUs: MPI and NCCL</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-the-gpus-must-exchange-data">Why the GPUs must exchange data</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#who-does-what">Who does what</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#is-mpi-needed-on-one-computer">Is MPI needed on one computer?</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#benchmark-nccl-compared-with-mpi">Benchmark: NCCL compared with MPI</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>

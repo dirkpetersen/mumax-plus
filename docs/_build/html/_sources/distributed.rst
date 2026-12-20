@@ -8,25 +8,159 @@ This makes larger magnets possible than one GPU can hold, and makes large runs
 faster. MPI starts the processes, and NCCL sends the data between the GPUs.
 This feature is new and limited: read the list of what is supported below.
 
-MPI and NCCL
-------------
+How a run uses several GPUs: MPI and NCCL
+-----------------------------------------
 
-A distributed run always needs MPI. NCCL is optional, but on a node with
-several GPUs you should install it: without it, a run on 2 GPUs can be slower
-than on one GPU (see the table below).
+This section needs no knowledge of parallel computing.
 
-- **MPI** starts the processes (``mpirun``), gives each process its rank and
-  its GPU, and lets NCCL connect the processes. It also does the collective
-  work on the host: averages and energies, ``eval()``, ``save_ovf`` and
-  ``mpi_split``.
-- **NCCL** sends the GPU data in each time step, the halo rows and the demag
-  data, from GPU to GPU.
+In short: **MPI organizes the run, and NCCL moves the large data between the
+GPUs.** The physics is computed on the GPUs only. There is no mode that computes
+on many CPU cores.
 
-If NCCL cannot be used, MPI sends the GPU data too. This is the case when NCCL
-is not installed, or when several processes share one GPU. It gives the same
-results. It is slow when the data goes through host memory; a CUDA-aware MPI
-can avoid that. A run on one GPU exchanges no data, so its speed is the same
-with MPI and with NCCL.
+Why the GPUs must exchange data
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The magnet is cut along y into bands, and each GPU computes one band. A GPU
+cannot compute its band alone, because the effective field in a cell depends on
+other cells:
+
+- **Short range (exchange, DMI):** a cell at the edge of a band needs its
+  neighbours in the next band. Each GPU therefore keeps a copy of the 2 nearest
+  rows of each neighbour band, the *halo*. The copy is renewed each time the
+  magnetization changes. This is little data.
+- **Long range (demag):** each cell feels the stray field of all other cells.
+  mumax⁺ computes it with a Fourier transform (FFT) over the whole magnet. For
+  this, each GPU must send a part of its data to every other GPU, and get the
+  result back, each time the demag field is computed. This is a lot of data.
+
+For 2048 × 2048 × 8 cells on 2 GPUs in single precision, the halo is about
+0.4 MB. The demag sends about 0.4 GB from each GPU to the other, two times for
+each demag field, and one time step computes several demag fields. So the speed
+of a run on several GPUs depends mostly on how fast the demag data moves.
+
+Who does what
+~~~~~~~~~~~~~
+
+Think of a laboratory with several instruments. MPI is the coordinator: it
+assigns the work, keeps the group together and collects the results. NCCL is the
+fast conveyor between the instruments, which carries the heavy material without
+a detour through the office.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Step of a run
+     - Done by
+   * - Start one copy of the script (a *process*) for each GPU
+     - MPI (``mpirun``)
+   * - Give each process its number, its GPU and its band of the magnet
+     - mumax⁺, with the numbers from MPI
+   * - Connect the GPUs to each other
+     - NCCL, after MPI passes on the contact data
+   * - Compute the fields and the torque in each band
+     - Each GPU
+   * - Exchange the halo rows
+     - NCCL (or MPI)
+   * - Exchange the demag data
+     - NCCL (or MPI)
+   * - Agree on one time step: the largest error of all bands
+     - MPI (one number)
+   * - Averages and energies: add the sums of all bands
+     - MPI (a few numbers)
+   * - Collect the whole magnet for Python (``eval()``, ``get()``)
+     - MPI
+   * - Write one OVF file together (``save_ovf``)
+     - MPI
+   * - Divide the processes into several simulations (``mpi_split``)
+     - MPI
+
+"NCCL (or MPI)" means: mumax⁺ uses NCCL if it is installed and each process has
+its own GPU. If not, MPI also carries the GPU data. The results are the same up
+to rounding, but the standard MPI of the wheels first copies the data from the
+GPU to the main memory of the computer, then to the other process, and then to
+the other GPU. This detour is slow. A CUDA-aware MPI can avoid it.
+
+Is MPI needed on one computer?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- **One GPU: no.** A normal script does not start MPI.
+- **Several GPUs in one computer: not for the fast data, but this version needs
+  it to organize the run.** NCCL moves all the halo and demag data. In
+  principle, another program could start the processes and do the small tasks in
+  the table, and then MPI would not be needed. mumax⁺ uses MPI for them because
+  MPI does all of them already, and the cost is small. The wheels include MPI,
+  so there is nothing more to install.
+- **Several computers (nodes): yes, in the same role.** MPI starts the processes
+  on all nodes and coordinates them. NCCL is made to move the GPU data between
+  nodes too, over a fast network such as InfiniBand. So MPI does not have to
+  carry the large data there either; it does so only where NCCL cannot be used.
+  mumax⁺ is not tested on several nodes with NCCL yet.
+
+Because MPI already has this role, the same script can run on one GPU, on
+several GPUs of one computer, and on several computers.
+
+Benchmark: NCCL compared with MPI
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Measured on a DGX with H200 GPUs (connected by NVSwitch), in single precision,
+with ``examples/distributed_scaling.py``. The times are for one time step, so
+less is better. "MPI" is the Open MPI without CUDA support, as in the wheels.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Grid
+     - Data moved by
+     - 1 GPU
+     - 2 GPUs
+     - 2 GPUs compared with 1
+   * - 2048 × 2048 × 8
+     - NCCL
+     - 155.9 ms
+     - 90.3 ms
+     - 1.73 times as fast
+   * - 2048 × 2048 × 8
+     - NCCL, with ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4``
+     - 78.1 ms
+     - 42.6 ms
+     - 1.83 times as fast
+   * - 2048 × 2048 × 8
+     - MPI
+     - 156.0 ms
+     - 1153 ms
+     - 7.4 times slower
+   * - 4096 × 4096 × 16
+     - NCCL
+     - not possible
+     - 764 ms
+     -
+   * - 4096 × 4096 × 16
+     - NCCL, with ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4``
+     - not possible
+     - 344 ms
+     -
+   * - 4096 × 4096 × 16
+     - MPI
+     - not possible
+     - 9355 ms
+     -
+
+How to read the table:
+
+- On 1 GPU, MPI and NCCL give the same time, because there is nothing to
+  exchange.
+- On 2 GPUs, a step with MPI takes 12 to 13 times as long as with NCCL. With MPI, the GPUs wait for
+  data most of the time, and the second GPU makes the run slower.
+- 2 GPUs are not fully 2 times as fast, because the exchange costs some time
+  also with NCCL.
+- The demag extrapolation computes the demag field less often. This is faster,
+  but it is an approximation: see `Options for more speed`_.
+- The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
+  size: the demag doubles the grid along x, y and z, and one process can have
+  fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more
+  GPUs.
+
+Runs on more than 2 of these GPUs are not measured yet.
 
 Install
 -------
@@ -99,39 +233,7 @@ stops the run with an error if NCCL cannot be used. ``_cpp.mpi_nccl()`` tells
 if a run uses it. ``examples/distributed_scaling.py`` shows the method in its
 last column.
 
-Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:
-
-.. list-table::
-   :header-rows: 1
-
-   * - Grid
-     - GPUs
-     - NCCL
-     - MPI through the host
-     - NCCL and ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4``
-   * - 2048 × 2048 × 8
-     - 1
-     - 155.9 ms
-     - 156.0 ms
-     - 78.1 ms
-   * - 2048 × 2048 × 8
-     - 2
-     - 90.3 ms
-     - 1153 ms
-     - 42.6 ms
-   * - 4096 × 4096 × 16
-     - 2
-     - 764 ms
-     - 9355 ms
-     - 344 ms
-
-On the 2048 × 2048 × 8 grid, 2 GPUs with NCCL are 1.73 times as fast as one
-GPU, and 1.83 times with the extrapolation. Through the host, 2 GPUs are about 7
-times slower than one. Runs on more than 2 of these GPUs are not measured yet.
-
-The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
-size: the demag doubles the grid along x, y and z, and one process can have
-fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more GPUs.
+For timings, see `Benchmark: NCCL compared with MPI`_.
 
 Options for more speed
 ~~~~~~~~~~~~~~~~~~~~~~
