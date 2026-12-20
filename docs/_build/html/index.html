@@ -394,7 +394,7 @@
 <a href="https://github.com/dirkpetersen/mumax-plus/releases"><img alt="Python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-3776AB?logo=python&amp;logoColor=white"></a>
 <a href="https://dirkpetersen.github.io/mumax-plus/install.html"><img alt="CUDA" src="https://img.shields.io/badge/CUDA-12.9%20wheels%20%7C%2013%20source-76B900?logo=nvidia&amp;logoColor=white"></a>
 <a href="https://github.com/dirkpetersen/mumax-plus/releases"><img alt="Platform" src="https://img.shields.io/badge/platform-linux%20x86__64-lightgrey?logo=linux&amp;logoColor=white"></a>
-<a href="https://dirkpetersen.github.io/mumax-plus/distributed.html"><img alt="Multi-GPU" src="https://img.shields.io/badge/multi--GPU-MPI-orange"></a>
+<a href="https://dirkpetersen.github.io/mumax-plus/distributed.html"><img alt="Multi-GPU" src="https://img.shields.io/badge/multi--GPU-MPI%20%2B%20NCCL-orange"></a>
 <a href="https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/LICENSE"><img alt="License" src="https://img.shields.io/github/license/dirkpetersen/mumax-plus"></a>
 <a href="https://github.com/dirkpetersen/mumax-plus/commits/multi-gpu"><img alt="Last commit" src="https://img.shields.io/github/last-commit/dirkpetersen/mumax-plus/multi-gpu"></a>
 <a href="https://doi.org/10.1038/s41524-025-01893-y"><img alt="Paper DOI" src="https://img.shields.io/badge/DOI-10.1038%2Fs41524--025--01893--y-blue"></a>
@@ -435,7 +435,8 @@ place of this fork. For the original mumax⁺, see its
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>This runs on one GPU. For more GPUs, see the <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/examples/distributed_spinwaves.py">multi-GPU example</a>
-and <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>.</p>
+and <a class="reference internal" href="distributed.html"><span class="doc">Distributed runs (multi-GPU)</span></a>. Install NCCL too: without it, more GPUs can be slower
+than one.</p>
 </div>
 <p>The <a class="reference external" href="https://github.com/dirkpetersen/mumax-plus/tree/multi-gpu/examples">examples</a> folder
 and the <a class="reference internal" href="tutorial.html"><span class="doc">tutorials</span></a> show more.</p>
@@ -443,8 +444,8 @@ and the <a class="reference internal" href="tutorial.html"><span class="doc">tut
 <p class="admonition-title">Important</p>
 <p>This is a test fork of <a class="reference external" href="https://github.com/mumax/plus">mumax⁺</a>. mumax⁺
 is made by the <a class="reference external" href="https://www.ugent.be/we/solidstatesciences/dynamat/en">DyNaMat group, Ghent University</a>, and all credit
-goes to its authors. The fork tests multi-GPU runs with MPI, release wheels and
-this documentation (see <a class="reference internal" href="about_fork.html"><span class="doc">About this fork</span></a>). It is not supported and can
+goes to its authors. The fork tests multi-GPU runs (MPI and NCCL), release wheels
+and this documentation (see <a class="reference internal" href="about_fork.html"><span class="doc">About this fork</span></a>). It is not supported and can
 change at any time: for real work, use the original
 (<a class="reference external" href="https://mumax.github.io/plus/">docs</a>). If you use mumax⁺, also through
 this fork, please cite the paper in <a class="reference internal" href="#how-to-cite"><span class="std std-ref">How to cite</span></a>.</p>

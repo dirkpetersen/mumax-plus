@@ -3,8 +3,8 @@ About this fork
 
 .. warning::
 
-   This fork is a test bed for new infrastructure: multi-GPU runs with MPI,
-   release wheels and the documentation pipeline. It is not the official
+   This fork is a test bed for new infrastructure: multi-GPU runs (MPI and
+   NCCL), release wheels and the documentation pipeline. It is not the official
    mumax⁺, it has no support, and it is not for production use. For real
    work, use the original mumax⁺.
 
@@ -28,8 +28,8 @@ version 3 (the ``LICENSE`` file in the repository).
 What the fork adds
 ------------------
 
-Multi-GPU runs with MPI (branch ``multi-gpu``)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Multi-GPU runs with MPI and NCCL (branch ``multi-gpu``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The goal of this work is to run mumax⁺ on many GPUs, for larger and faster
 simulations.
@@ -43,6 +43,10 @@ The code is on the branch ``multi-gpu`` and is not in ``master`` yet. It adds:
 - elastodynamics and magnetoelastic coupling in distributed runs
 - collective OVF output: all processes write into one OVF file at the same time
   (MPI-IO)
+- data from GPU to GPU with NCCL over NVLink and NVSwitch (tested on 2 H200
+  GPUs)
+- two optional settings for more speed: demag transfers in half the bytes, and
+  extrapolation of the demag field between the stages of a time step
 - a CUDA-aware MPI path for the halo rows and the FFT (used when Open MPI
   reports CUDA support at run time, or set with ``MUMAXPLUS_CUDA_AWARE=0`` or
   ``1``; tested equal to the host path, not yet tested on a node with several

@@ -6,7 +6,7 @@ The commands use the Run:ai CLI v2 (`runai training standard submit`,
 
 For all runs:
 
-- One MPI process per GPU. Request whole GPUs (`-g 8`), not GPU fractions.
+- MPI starts the processes: one process per GPU. Request whole GPUs (`-g 8`), not GPU fractions.
 - `--large-shm`: MPI between processes in one pod uses `/dev/shm`. The
   default of 64 MB is too small.
 - NCCL sends the data GPU to GPU (NVLink and NVSwitch in one pod). The pixi
@@ -70,7 +70,7 @@ runai training standard submit mumaxplus-build -p PROJECT -g 1 \
   -i buildpack-deps:noble-scm --existing-pvc claimname=CLAIM,path=/work \
   --command -- bash -c 'cd /work &&
     curl -fsSL https://pixi.sh/install.sh | PIXI_HOME=/work/pixi PIXI_NO_PATH_UPDATE=1 bash &&
-    git clone <mumax+ repository with MPI> mumaxplus && cd mumaxplus &&
+    git clone --recurse-submodules -b multi-gpu https://github.com/dirkpetersen/mumax-plus mumaxplus && cd mumaxplus &&
     /work/pixi/bin/pixi run -e mpi build'
 ```
 

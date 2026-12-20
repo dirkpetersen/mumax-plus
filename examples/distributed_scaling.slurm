@@ -14,7 +14,8 @@ cd "$SLURM_SUBMIT_DIR"
 
 # Each process selects a GPU of its node by its rank on the node, so do not
 # hide GPUs per task (no --gpus-per-task, no CUDA_VISIBLE_DEVICES per rank).
-# Use CUDA-aware MPI where the MPI library has it (UCX): data goes GPU to GPU.
+# The pixi environment has NCCL, which sends the data GPU to GPU. Without NCCL,
+# CUDA-aware MPI (UCX) does that where the MPI library has it.
 export OMPI_MCA_pml=${OMPI_MCA_pml:-ucx}
 
 # From a pixi checkout: "pixi run -e mpi" gives the MPI build and its mpirun,

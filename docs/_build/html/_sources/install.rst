@@ -30,6 +30,8 @@ then you can simply run ``pip install mumaxplus`` to automatically install mumax
 The wheels of this fork include MPI for runs on more GPUs (see :doc:`distributed`).
 pip installs Open MPI from the ``openmpi`` pip package, with ``mpirun`` in the ``bin`` folder of the environment.
 A run on one GPU does not start MPI.
+For runs on more GPUs, install NCCL too, with ``pip install nvidia-nccl-cu12`` in the same environment.
+Without it, the data between the GPUs goes through host memory, and 2 GPUs can be slower than one.
 
 .. note::
    Some optional dependencies of mumax⁺ (e.g., for 3D plotting) are not installed by default to preserve disk space. Replace ``mumaxplus`` in the command above by ``mumaxplus[all]`` to enable all functionality.
@@ -62,7 +64,7 @@ for CUDA 13 (580 or newer, see ``nvidia-smi``):
    pixi run test
    pixi run python examples/standardproblem4.py
 
-For multi-GPU runs with MPI, use the ``mpi`` environment, which adds Open MPI
+For multi-GPU runs, use the ``mpi`` environment, which adds Open MPI and NCCL
 (see :doc:`distributed`):
 
 .. code-block:: bash

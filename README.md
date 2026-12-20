@@ -8,13 +8,13 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-3776AB?logo=python&logoColor=white)](https://github.com/dirkpetersen/mumax-plus/releases)
 [![CUDA](https://img.shields.io/badge/CUDA-12.9%20wheels%20%7C%2013%20source-76B900?logo=nvidia&logoColor=white)](https://dirkpetersen.github.io/mumax-plus/install.html)
 [![Platform](https://img.shields.io/badge/platform-linux%20x86__64-lightgrey?logo=linux&logoColor=white)](https://github.com/dirkpetersen/mumax-plus/releases)
-[![Multi-GPU](https://img.shields.io/badge/multi--GPU-MPI-orange)](https://dirkpetersen.github.io/mumax-plus/distributed.html)
+[![Multi-GPU](https://img.shields.io/badge/multi--GPU-MPI%20%2B%20NCCL-orange)](https://dirkpetersen.github.io/mumax-plus/distributed.html)
 [![License](https://img.shields.io/github/license/dirkpetersen/mumax-plus)](https://github.com/dirkpetersen/mumax-plus/blob/multi-gpu/LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/dirkpetersen/mumax-plus/multi-gpu)](https://github.com/dirkpetersen/mumax-plus/commits/multi-gpu)
 [![Paper DOI](https://img.shields.io/badge/DOI-10.1038%2Fs41524--025--01893--y-blue)](https://doi.org/10.1038/s41524-025-01893-y)
 [![Fork of mumax/plus](https://img.shields.io/badge/fork%20of-mumax%2Fplus-informational?logo=github)](https://github.com/mumax/plus)
 
-> **Test fork.** This fork only tests new infrastructure (multi-GPU runs with MPI, release wheels, documentation). It is not the official mumax⁺ and not for production use. The original is [mumax⁺](https://github.com/mumax/plus) by the DyNaMat group, Ghent University. Fork documentation: https://dirkpetersen.github.io/mumax-plus/
+> **Test fork.** This fork only tests new infrastructure (multi-GPU runs with MPI and NCCL, release wheels, documentation). It is not the official mumax⁺ and not for production use. The original is [mumax⁺](https://github.com/mumax/plus) by the DyNaMat group, Ghent University. Fork documentation: https://dirkpetersen.github.io/mumax-plus/
 
 A versatile and extensible GPU-accelerated micromagnetic simulator written in C++ and CUDA with a Python interface. This project is in development alongside [mumax³](https://github.com/mumax/3).
 If you have any questions, feel free to use the [mumax⁺ GitHub Discussions](https://github.com/mumax/plus/discussions).

@@ -38,7 +38,7 @@ pip install mumaxplus==1.2.2+dp4 --extra-index-url https://dirkpetersen.github.i
 
 - Give the version. If you do not, pip installs a newer upstream version from PyPI as soon as there is one.
 - The wheels are for Linux x86_64 only, Python 3.11 to 3.15.
-- For runs on more than one GPU, install with `"mumaxplus[nccl]==1.2.2+dp4"`: NCCL then sends the data GPU to GPU (NVLink, NVSwitch, InfiniBand). See the multi-GPU page of the docs.
+- For runs on more than one GPU, install with `"mumaxplus[nccl]==1.2.2+dp4"`: NCCL then sends the data GPU to GPU (NVLink, NVSwitch, InfiniBand). Without NCCL, the data goes through host memory, and 2 GPUs can be slower than one. See the multi-GPU page of the docs.
 - They run on NVIDIA GPUs from Pascal (compute capability 6.0) and newer, with an NVIDIA driver of version 525.60.13 or newer.
 - cuFFT and cuRAND come from the `nvidia-cufft-cu12` and `nvidia-curand-cu12` pip packages. On Linux, pip installs these packages also when it builds mumax⁺ from source.
 

@@ -3,9 +3,30 @@
 Distributed runs (multi-GPU)
 ============================
 
-A world can be split over several processes with MPI, with one GPU for each
-process. This makes larger magnets possible than one GPU can hold. This feature
-is new and limited: read the list of what is supported below.
+A world can be split over several processes, with one GPU for each process.
+This makes larger magnets possible than one GPU can hold, and makes large runs
+faster. MPI starts the processes, and NCCL sends the data between the GPUs.
+This feature is new and limited: read the list of what is supported below.
+
+MPI and NCCL
+------------
+
+A distributed run always needs MPI. NCCL is optional, but on a node with
+several GPUs you should install it: without it, a run on 2 GPUs can be slower
+than on one GPU (see the table below).
+
+- **MPI** starts the processes (``mpirun``), gives each process its rank and
+  its GPU, and lets NCCL connect the processes. It also does the collective
+  work on the host: averages and energies, ``eval()``, ``save_ovf`` and
+  ``mpi_split``.
+- **NCCL** sends the GPU data in each time step, the halo rows and the demag
+  data, from GPU to GPU.
+
+If NCCL cannot be used, MPI sends the GPU data too. This is the case when NCCL
+is not installed, or when several processes share one GPU. It gives the same
+results. It is slow when the data goes through host memory; a CUDA-aware MPI
+can avoid that. A run on one GPU exchanges no data, so its speed is the same
+with MPI and with NCCL.
 
 Install
 -------
@@ -60,7 +81,8 @@ GPU to GPU with NCCL (NVLink, NVSwitch)
 With NCCL, the GPU data of a distributed run (the halo rows and the demag
 all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
 and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
-also the Open MPI of the wheels, which then only starts the processes.
+also the Open MPI of the wheels. Runs on more than one node are not tested
+with NCCL yet.
 Install NCCL in the same environment:
 
 .. code-block:: bash
@@ -89,21 +111,27 @@ Measured on a DGX with H200 GPUs (NVSwitch), single precision, time per step:
      - NCCL and ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4``
    * - 2048 × 2048 × 8
      - 1
-     - 158.5 ms
-     - 158.5 ms
-     - 80.6 ms
+     - 155.9 ms
+     - 156.0 ms
+     - 78.1 ms
    * - 2048 × 2048 × 8
      - 2
-     - 91.8 ms
-     - 1092 ms
-     - 44.1 ms
+     - 90.3 ms
+     - 1153 ms
+     - 42.6 ms
    * - 4096 × 4096 × 16
      - 2
-     - 772 ms
-     - 8930 ms
-     - 353 ms
+     - 764 ms
+     - 9355 ms
+     - 344 ms
 
-The 4096 × 4096 × 16 grid (268 million cells) does not fit on one H200.
+On the 2048 × 2048 × 8 grid, 2 GPUs with NCCL are 1.73 times as fast as one
+GPU, and 1.83 times with the extrapolation. Through the host, 2 GPUs are about 7
+times slower than one. Runs on more than 2 of these GPUs are not measured yet.
+
+The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
+size: the demag doubles the grid along x, y and z, and one process can have
+fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more GPUs.
 
 Options for more speed
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -141,8 +169,8 @@ Every process runs the same script. Each process uses the GPU with the number
 (rank on its node) modulo (number of GPUs it can see), so start one process per
 GPU. Make the distributed world before any other world. If you set
 ``CUDA_VISIBLE_DEVICES`` to one GPU per process, each process uses that GPU.
-For runs on a multi-GPU node (CUDA-aware MPI, benchmark), see
-``prototypes/distdemag/README.md``. On one process (no
+To measure the speed on your node, see
+`Speed-up and clusters`_. On one process (no
 ``mpirun``), ``distributed=True`` gives the normal world, so the same script
 runs on one GPU too.
 
@@ -288,8 +316,11 @@ GPUs and prints the time per step, the speed-up and the efficiency::
 
    pixi run -e mpi python examples/distributed_scaling.py --np 1,2,4,8
 
-The grid must be large (the default is 4096 x 4096 x 16): a small grid does
-not speed up, because the data exchange then costs more than the computation.
+The grid must be large: a small grid does not speed up, because the data
+exchange then costs more than the computation. The default, 4096 x 4096 x 16,
+needs 2 GPUs or more, so the line for one GPU says ``failed`` and the speed-up
+is relative to 2 GPUs. For a comparison with one GPU, use
+``--grid 2048,2048,8``.
 The best layout is one node with all its GPUs, connected by NVLink.
 
 GPU memory: a magnet with exchange, demag, anisotropy, magnetoelastic coupling

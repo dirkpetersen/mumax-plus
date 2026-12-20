@@ -365,6 +365,7 @@
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mpi-and-nccl">MPI and NCCL</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>
@@ -393,9 +394,29 @@
                   
   <section id="distributed-runs-multi-gpu">
 <h1>Distributed runs (multi-GPU)<a class="headerlink" href="#distributed-runs-multi-gpu" title="Link to this heading">#</a></h1>
-<p>A world can be split over several processes with MPI, with one GPU for each
-process. This makes larger magnets possible than one GPU can hold. This feature
-is new and limited: read the list of what is supported below.</p>
+<p>A world can be split over several processes, with one GPU for each process.
+This makes larger magnets possible than one GPU can hold, and makes large runs
+faster. MPI starts the processes, and NCCL sends the data between the GPUs.
+This feature is new and limited: read the list of what is supported below.</p>
+<section id="mpi-and-nccl">
+<h2>MPI and NCCL<a class="headerlink" href="#mpi-and-nccl" title="Link to this heading">#</a></h2>
+<p>A distributed run always needs MPI. NCCL is optional, but on a node with
+several GPUs you should install it: without it, a run on 2 GPUs can be slower
+than on one GPU (see the table below).</p>
+<ul class="simple">
+<li><p><strong>MPI</strong> starts the processes (<code class="docutils literal notranslate"><span class="pre">mpirun</span></code>), gives each process its rank and
+its GPU, and lets NCCL connect the processes. It also does the collective
+work on the host: averages and energies, <code class="docutils literal notranslate"><span class="pre">eval()</span></code>, <code class="docutils literal notranslate"><span class="pre">save_ovf</span></code> and
+<code class="docutils literal notranslate"><span class="pre">mpi_split</span></code>.</p></li>
+<li><p><strong>NCCL</strong> sends the GPU data in each time step, the halo rows and the demag
+data, from GPU to GPU.</p></li>
+</ul>
+<p>If NCCL cannot be used, MPI sends the GPU data too. This is the case when NCCL
+is not installed, or when several processes share one GPU. It gives the same
+results. It is slow when the data goes through host memory; a CUDA-aware MPI
+can avoid that. A run on one GPU exchanges no data, so its speed is the same
+with MPI and with NCCL.</p>
+</section>
 <section id="install">
 <h2>Install<a class="headerlink" href="#install" title="Link to this heading">#</a></h2>
 <p>The pip wheels (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>) include MPI. pip installs Open MPI from
@@ -437,7 +458,8 @@ the wheels: build mumax⁺ from source with them.</p>
 <p>With NCCL, the GPU data of a distributed run (the halo rows and the demag
 all-to-all) goes straight from GPU to GPU: over NVLink and NVSwitch in a node,
 and over InfiniBand (GPUDirect RDMA) between nodes. This works with any MPI,
-also the Open MPI of the wheels, which then only starts the processes.
+also the Open MPI of the wheels. Runs on more than one node are not tested
+with NCCL yet.
 Install NCCL in the same environment:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;mumaxplus[nccl]==1.2.2+dp4&quot;</span><span class="w"> </span>--extra-index-url<span class="w"> </span>https://dirkpetersen.github.io/mumax-plus/simple/
 <span class="c1"># or, next to an installed mumax⁺: pip install nvidia-nccl-cu12</span>
@@ -463,26 +485,31 @@ last column.</p>
 <tbody>
 <tr class="row-even"><td><p>2048 × 2048 × 8</p></td>
 <td><p>1</p></td>
-<td><p>158.5 ms</p></td>
-<td><p>158.5 ms</p></td>
-<td><p>80.6 ms</p></td>
+<td><p>155.9 ms</p></td>
+<td><p>156.0 ms</p></td>
+<td><p>78.1 ms</p></td>
 </tr>
 <tr class="row-odd"><td><p>2048 × 2048 × 8</p></td>
 <td><p>2</p></td>
-<td><p>91.8 ms</p></td>
-<td><p>1092 ms</p></td>
-<td><p>44.1 ms</p></td>
+<td><p>90.3 ms</p></td>
+<td><p>1153 ms</p></td>
+<td><p>42.6 ms</p></td>
 </tr>
 <tr class="row-even"><td><p>4096 × 4096 × 16</p></td>
 <td><p>2</p></td>
-<td><p>772 ms</p></td>
-<td><p>8930 ms</p></td>
-<td><p>353 ms</p></td>
+<td><p>764 ms</p></td>
+<td><p>9355 ms</p></td>
+<td><p>344 ms</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>The 4096 × 4096 × 16 grid (268 million cells) does not fit on one H200.</p>
+<p>On the 2048 × 2048 × 8 grid, 2 GPUs with NCCL are 1.73 times as fast as one
+GPU, and 1.83 times with the extrapolation. Through the host, 2 GPUs are about 7
+times slower than one. Runs on more than 2 of these GPUs are not measured yet.</p>
+<p>The 4096 × 4096 × 16 grid (268 million cells) cannot run on one GPU of any
+size: the demag doubles the grid along x, y and z, and one process can have
+fewer than 2³¹ cells in that padded grid. Split such a grid over 2 or more GPUs.</p>
 </section>
 <section id="options-for-more-speed">
 <h3>Options for more speed<a class="headerlink" href="#options-for-more-speed" title="Link to this heading">#</a></h3>
@@ -517,8 +544,8 @@ field (12 bytes a cell in single precision).</p></li>
 (rank on its node) modulo (number of GPUs it can see), so start one process per
 GPU. Make the distributed world before any other world. If you set
 <code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> to one GPU per process, each process uses that GPU.
-For runs on a multi-GPU node (CUDA-aware MPI, benchmark), see
-<code class="docutils literal notranslate"><span class="pre">prototypes/distdemag/README.md</span></code>. On one process (no
+To measure the speed on your node, see
+<a class="reference internal" href="#speed-up-and-clusters">Speed-up and clusters</a>. On one process (no
 <code class="docutils literal notranslate"><span class="pre">mpirun</span></code>), <code class="docutils literal notranslate"><span class="pre">distributed=True</span></code> gives the normal world, so the same script
 runs on one GPU too.</p>
 </section>
@@ -648,8 +675,11 @@ GPUs and prints the time per step, the speed-up and the efficiency:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pixi</span> <span class="n">run</span> <span class="o">-</span><span class="n">e</span> <span class="n">mpi</span> <span class="n">python</span> <span class="n">examples</span><span class="o">/</span><span class="n">distributed_scaling</span><span class="o">.</span><span class="n">py</span> <span class="o">--</span><span class="n">np</span> <span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">8</span>
 </pre></div>
 </div>
-<p>The grid must be large (the default is 4096 x 4096 x 16): a small grid does
-not speed up, because the data exchange then costs more than the computation.
+<p>The grid must be large: a small grid does not speed up, because the data
+exchange then costs more than the computation. The default, 4096 x 4096 x 16,
+needs 2 GPUs or more, so the line for one GPU says <code class="docutils literal notranslate"><span class="pre">failed</span></code> and the speed-up
+is relative to 2 GPUs. For a comparison with one GPU, use
+<code class="docutils literal notranslate"><span class="pre">--grid</span> <span class="pre">2048,2048,8</span></code>.
 The best layout is one node with all its GPUs, connected by NVLink.</p>
 <p>GPU memory: a magnet with exchange, demag, anisotropy, magnetoelastic coupling
 with elastodynamics, a geometry, regions and the RK45 solver needs about 750
@@ -714,6 +744,7 @@ build on a shared volume or the container image of the <code class="file docutil
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mpi-and-nccl">MPI and NCCL</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#install">Install</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-mpi-of-a-cluster">The MPI of a cluster</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gpu-to-gpu-with-nccl-nvlink-nvswitch">GPU to GPU with NCCL (NVLink, NVSwitch)</a></li>

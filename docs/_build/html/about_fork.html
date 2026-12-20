@@ -367,7 +367,7 @@
                 <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#licence">Licence</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-fork-adds">What the fork adds</a><ul class="visible nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#multi-gpu-runs-with-mpi-branch-multi-gpu">Multi-GPU runs with MPI (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#multi-gpu-runs-with-mpi-and-nccl-branch-multi-gpu">Multi-GPU runs with MPI and NCCL (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fixes-on-master">Fixes on master</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#release-wheels-test-releases">Release wheels (test releases)</a></li>
 </ul>
@@ -388,8 +388,8 @@
 <h1>About this fork<a class="headerlink" href="#about-this-fork" title="Link to this heading">#</a></h1>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>This fork is a test bed for new infrastructure: multi-GPU runs with MPI,
-release wheels and the documentation pipeline. It is not the official
+<p>This fork is a test bed for new infrastructure: multi-GPU runs (MPI and
+NCCL), release wheels and the documentation pipeline. It is not the official
 mumax⁺, it has no support, and it is not for production use. For real
 work, use the original mumax⁺.</p>
 </div>
@@ -407,8 +407,8 @@ version 3 (the <code class="docutils literal notranslate"><span class="pre">LICE
 </section>
 <section id="what-the-fork-adds">
 <h2>What the fork adds<a class="headerlink" href="#what-the-fork-adds" title="Link to this heading">#</a></h2>
-<section id="multi-gpu-runs-with-mpi-branch-multi-gpu">
-<h3>Multi-GPU runs with MPI (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)<a class="headerlink" href="#multi-gpu-runs-with-mpi-branch-multi-gpu" title="Link to this heading">#</a></h3>
+<section id="multi-gpu-runs-with-mpi-and-nccl-branch-multi-gpu">
+<h3>Multi-GPU runs with MPI and NCCL (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)<a class="headerlink" href="#multi-gpu-runs-with-mpi-and-nccl-branch-multi-gpu" title="Link to this heading">#</a></h3>
 <p>The goal of this work is to run mumax⁺ on many GPUs, for larger and faster
 simulations.</p>
 <p>The code is on the branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code> and is not in <code class="docutils literal notranslate"><span class="pre">master</span></code> yet. It adds:</p>
@@ -420,6 +420,10 @@ each process</p></li>
 <li><p>elastodynamics and magnetoelastic coupling in distributed runs</p></li>
 <li><p>collective OVF output: all processes write into one OVF file at the same time
 (MPI-IO)</p></li>
+<li><p>data from GPU to GPU with NCCL over NVLink and NVSwitch (tested on 2 H200
+GPUs)</p></li>
+<li><p>two optional settings for more speed: demag transfers in half the bytes, and
+extrapolation of the demag field between the stages of a time step</p></li>
 <li><p>a CUDA-aware MPI path for the halo rows and the FFT (used when Open MPI
 reports CUDA support at run time, or set with <code class="docutils literal notranslate"><span class="pre">MUMAXPLUS_CUDA_AWARE=0</span></code> or
 <code class="docutils literal notranslate"><span class="pre">1</span></code>; tested equal to the host path, not yet tested on a node with several
@@ -507,7 +511,7 @@ in the <a class="reference external" href="https://github.com/mumax/plus/discuss
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#licence">Licence</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-fork-adds">What the fork adds</a><ul class="visible nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#multi-gpu-runs-with-mpi-branch-multi-gpu">Multi-GPU runs with MPI (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#multi-gpu-runs-with-mpi-and-nccl-branch-multi-gpu">Multi-GPU runs with MPI and NCCL (branch <code class="docutils literal notranslate"><span class="pre">multi-gpu</span></code>)</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fixes-on-master">Fixes on master</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#release-wheels-test-releases">Release wheels (test releases)</a></li>
 </ul>
