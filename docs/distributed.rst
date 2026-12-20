@@ -162,6 +162,106 @@ How to read the table:
 
 Runs on more than 2 of these GPUs are not measured yet.
 
+Where MPI is slow, and why
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+MPI is slow in one place only: the exchange of the demag data. This table
+divides one time step of the 2048 × 2048 × 8 grid into its parts. It was
+measured on the same H200 GPUs with ``test/mpi/bench_distributed.py``:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Part of a time step
+     - 1 GPU
+     - 2 GPUs, NCCL
+     - 2 GPUs, MPI
+   * - Demag field, with its data exchange
+     - 116.9 ms
+     - 69.5 ms
+     - **1121.9 ms**
+   * - Halo exchange
+     - 0
+     - 0.3 ms
+     - 0.4 ms
+   * - All other work (exchange, anisotropy, torque, time step)
+     - 39.3 ms
+     - 20.1 ms
+     - 20.2 ms
+   * - **Whole step**
+     - **156.2 ms**
+     - **89.9 ms**
+     - **1142.5 ms**
+
+The halo exchange and all other work take the same time with MPI and with NCCL.
+The complete difference is in the demag field.
+
+**How much data.** The default solver computes the demag field 6 times in each
+time step. Each time, the Fourier transform sends the data to the other GPU and
+gets the result back. For this grid, each GPU sends about 4.8 GB and receives
+about 4.8 GB in *each time step*. The halo is thousands of times smaller, so
+there the slow path does not matter.
+
+**The path of the data.** With NCCL, the data goes directly from one GPU to the
+other over NVLink. The nominal speed of this link is 450 GB/s in each direction
+on the H200. With MPI without CUDA support, the same data makes three moves:
+
+1. GPU 1 copies it to the main memory of the computer, over PCIe.
+2. MPI copies it from the memory of process 1 to the memory of process 2. A
+   processor (CPU) does this copy.
+3. GPU 2 copies it from the main memory, over PCIe.
+
+Of the 1122 ms of the demag field with MPI:
+
+- 852 ms are move 2, the copy by the CPU. This is only about 6 GB/s in each
+  direction, and it is the bottleneck.
+- About 210 ms are moves 1 and 3, the copies between the GPUs and the main
+  memory (estimated: the rest of the demag time, without the computation).
+- About 60 ms are the computation of the field on the GPU (estimated: half of
+  the time on 1 GPU).
+
+So the GPUs compute for a short time and then wait for the data. mumax⁺ computes
+the next part of the Fourier transform during a transfer, but with MPI this work
+is done long before the data arrives.
+
+**The size of the grid.** The time of one step, measured in the same way:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Grid
+     - 1 GPU
+     - 2 GPUs, NCCL
+     - 2 GPUs, MPI
+   * - 256 × 256 × 8
+     - 3.3 ms
+     - 3.7 ms (slower than 1 GPU)
+     - 14.7 ms (4.5 times slower)
+   * - 1024 × 1024 × 8
+     - 39.3 ms
+     - 23.9 ms (1.64 times as fast)
+     - 246.6 ms (6.3 times slower)
+   * - 2048 × 2048 × 8
+     - 156.2 ms
+     - 89.9 ms (1.74 times as fast)
+     - 1142.5 ms (7.3 times slower)
+
+A larger grid does not help MPI, because the demag data grows as fast as the
+computation. With NCCL, a larger grid helps. A small grid runs best on one GPU.
+
+**When MPI is not slow:**
+
+- One simulation on each GPU, for example a parameter sweep with ``mpi_split``
+  and one process in each group: these simulations exchange no data.
+- A magnet without the demag field (``enable_demag = False``): only the small
+  halo is exchanged.
+- A CUDA-aware MPI can send from GPU to GPU too. This is not measured on these
+  GPUs.
+
+If you must use MPI for the data, ``MUMAXPLUS_DEMAG_EXTRAPOLATION=4`` computes
+(and sends) the demag field 1 time in each step and not 6 times. It is an
+approximation: see `Options for more speed`_.
+
 Install
 -------
 
